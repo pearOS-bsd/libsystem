@@ -2,7 +2,7 @@
 
 The system C library layer (what `/usr/lib/libSystem.B.dylib` is made of): `libsyscall` (system calls and Mach traps, the user side of `darwinator`), `Libc`, `Libm`, `libpthread`, `libplatform`, `libmalloc`, `libclosure`, `libinfo`, `copyfile`, `removefile`.
 
-**Status: started** — `src/libclosure` (the Blocks runtime) is integrated, builds and passes its tests on FreeBSD; the rest is still only in `upstream/`.  It is one piece of a cache of our own for pearOS (see `docs/development/CACHE-LIBRARIES.md` in https://github.com/pearOS-bsd/docs).
+**Status: milestone M1** — `tools/build.sh DYLDREPO WORK OUT` (FreeBSD, llvm21) builds `dyld`, `libSystem.B.dylib` and `libdyld.dylib` as Mach-O from Apple's open sources and our `src/libsystem`; `test/run.sh WORK OUT` runs 14 checks under darwinator with the dyld cache refused.  One image for now, exports on demand (`src/libsystem/exports.txt`); what is stubbed is listed in [NO-MAC-ROADMAP.md](https://github.com/pearOS-bsd/docs/blob/main/development/NO-MAC-ROADMAP.md).  It is not yet in the pearOS image.
 
 Source: the open projects at github.com/apple-oss-distributions (APSL 2.0); our changes are marked as such.
 
