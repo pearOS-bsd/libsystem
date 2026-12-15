@@ -280,6 +280,8 @@ int main(int argc, char **argv) {
 		strcpy(cfp, "/usr/lib/system/libcopyfile.dylib");
 		strcpy(rfp, "/usr/lib/system/libremovefile.dylib");
 	}
+	/* ours resolve libquarantine / libxpc (flat lookup, see the Makefile) from these */
+	dlopen("/usr/lib/system/libquarantine.dylib", RTLD_NOW | RTLD_GLOBAL); dlopen("/usr/lib/system/libxpc.dylib", RTLD_NOW | RTLD_GLOBAL);
 	cf = dlopen(cfp, RTLD_NOW | RTLD_LOCAL); if (!cf) fprintf(stderr, "dlopen %s: %s\n", cfp, dlerror());
 	rf = dlopen(rfp, RTLD_NOW | RTLD_LOCAL); if (!rf) fprintf(stderr, "dlopen %s: %s\n", rfp, dlerror());
 	if (!cf || !rf) return 2;
