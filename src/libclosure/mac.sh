@@ -6,8 +6,11 @@
 set -e
 S=$(cd "$(dirname "$0")" && pwd); R=$(cd "$S/../.." && pwd); OUT=${1:?usage: $0 OUT}; mkdir -p "$OUT/usr/lib/system"; OUT=$(cd "$OUT" && pwd)
 L=$OUT/usr/lib/system/libsystem_blocks.dylib
-cc -Os -fblocks -w -I"$S" -I"$S/include" -dynamiclib -install_name /usr/lib/system/libsystem_blocks.dylib -compatibility_version 1 -current_version 96 -Wl,-ignore_auto_link \
+cc -Os -fblocks -w -I"$S" -I"$S/include" -dynamiclib -install_name /usr/local/lib/libsystem_blocks.dylib -compatibility_version 1 -current_version 96 \
 	-o "$L" "$S/runtime.c" "$S/data.c"
+# the name is set afterwards: given /usr/lib/system/ to link with, Apple's linker looks for sibling libraries the public SDK lacks
+install_name_tool -id /usr/lib/system/libsystem_blocks.dylib "$L"
+codesign -f -s - "$L"
 nm -gUj "$L" | sort > "$OUT/have"
 missing=$(sort "$R/exports/libsystem_blocks.exp" | comm -23 - "$OUT/have" | tr '\n' ' ')
 echo "exports missing: ${missing:-none}"
