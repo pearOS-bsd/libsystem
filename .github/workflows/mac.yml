@@ -2,7 +2,7 @@ name: in place of Apple's (macOS)
 # builds our libraries on a Mac and runs the same test binary with Apple's and with ours (DYLD_LIBRARY_PATH)
 on:
   push:
-    paths: ['src/libiconv/**', 'src/libresolv/**', 'upstream/libiconv/**', 'upstream/libresolv/**', 'exports/**', '.github/workflows/mac.yml']
+    paths: ['src/libclosure/**', 'src/libiconv/**', 'src/libresolv/**', 'upstream/libiconv/**', 'upstream/libresolv/**', 'exports/**', '.github/workflows/mac.yml']
   workflow_dispatch:
 jobs:
   libiconv:
@@ -28,3 +28,14 @@ jobs:
         run: sh src/libresolv/build.sh "$RUNNER_TEMP/out"
       - name: differential test
         run: sh src/libresolv/test/run.sh "$RUNNER_TEMP/out"
+  libclosure:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15-intel, macos-26-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: our libsystem_blocks in place of Apple's for a test program
+        run: sh src/libclosure/mac.sh "$RUNNER_TEMP/out"
