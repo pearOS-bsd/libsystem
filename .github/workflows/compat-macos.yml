@@ -5,25 +5,15 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
-      - name: probe (APFS purgeable constants inside the system libremovefile)
-        continue-on-error: true
-        run: |
-          dyld_info -disassemble /usr/lib/system/libremovefile.dylib 2>&1 | grep -n -i -B6 -A3 "fsctl" | head -80
-      - name: probe (how the system libcopyfile reaches qtn_xattr_name)
-        continue-on-error: true
-        run: |
-          dyld_info -disassemble /usr/lib/system/libcopyfile.dylib | grep -n -i -B4 -A2 "qtn_xattr_name" | head -40
-          dyld_info -exports /usr/lib/system/libquarantine.dylib | head -40
-      - name: probe (headers in the SDK)
-        continue-on-error: true
-        run: |
-          SDK=$(xcrun --show-sdk-path); echo $SDK
-          find $SDK/usr/include $SDK/System -name 'fsctl.h' -o -name 'content_protection.h' -o -name 'quarantine.h' -o -name membership.h 2>/dev/null
-          grep -rn "FSIOC_CAS_BSDFLAGS\|ffsctl" $SDK/usr/include | head
-      - name: Build upstream copyfile and removefile, run the same program against the system's and ours
+      - name: Build upstream copyfile and removefile, run the same program against the system's and ours, diff
         run: make -C src/copyfile-removefile test
+      - name: Export tables (system vs ours)
+        if: always()
+        run: make -C src/copyfile-removefile exports
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: compat-transcripts
-          path: src/copyfile-removefile/out/*.txt
+          path: |
+            src/copyfile-removefile/out/*.txt
+            src/copyfile-removefile/out/*.exp

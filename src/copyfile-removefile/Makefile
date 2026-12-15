@@ -48,4 +48,14 @@ test: all
 
 clean:
 	rm -rf $(OUT)
-.PHONY: all test clean
+# Export tables: what the system library exports and ours does not (and the reverse).
+exports: all
+	@for l in copyfile removefile; do \
+	  dyld_info -exports /usr/lib/system/lib$$l.dylib | awk '$$1 ~ /^0x/ {print $$2}' | sort > $(OUT)/$$l.system.exp; \
+	  dyld_info -exports $(OUT)/lib$${l}_pear.dylib   | awk '$$1 ~ /^0x/ {print $$2}' | sort > $(OUT)/$$l.pear.exp; \
+	  echo "lib$$l: system exports $$(wc -l < $(OUT)/$$l.system.exp), ours $$(wc -l < $(OUT)/$$l.pear.exp), common $$(comm -12 $(OUT)/$$l.system.exp $(OUT)/$$l.pear.exp | wc -l)"; \
+	  echo "  only in the system's:"; comm -23 $(OUT)/$$l.system.exp $(OUT)/$$l.pear.exp | sed 's/^/    /'; \
+	  echo "  only in ours:"; comm -13 $(OUT)/$$l.system.exp $(OUT)/$$l.pear.exp | sed 's/^/    /'; \
+	done
+
+.PHONY: all test exports clean
