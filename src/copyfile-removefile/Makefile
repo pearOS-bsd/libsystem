@@ -1,6 +1,7 @@
 # Build Apple's open source libcopyfile and libremovefile (upstream/copyfile, upstream/removefile,
 # APSL-2.0, unmodified) as private-path dylibs on macOS, and compare them with the system's copies.
 # Needs a macOS host with the Apple SDK (headers are used at build time only, never stored here).
+# libquarantine and one libxpc call are not in the public SDK: resolved at load time (dynamic_lookup).
 # Ours are NOT installed over /usr/lib/system: the test loads both by path and diffs the behaviour.
 UP      = ../../upstream
 OUT    ?= out
@@ -21,7 +22,7 @@ $(OUT)/libremovefile_pear.dylib: $(addprefix $(UP)/removefile/,$(RM_SRC)) | $(OU
 	  -install_name @rpath/libremovefile_pear.dylib -o $@ $(addprefix $(UP)/removefile/,$(RM_SRC))
 
 $(OUT)/libcopyfile_pear.dylib: $(addprefix $(UP)/copyfile/,$(CF_SRC)) | $(OUT)
-	$(CC) $(CFLAGS) -arch $(ARCH) -include stdbool.h -D__DARWIN_NOW_CANCELABLE=1 -Ishim -I$(UP)/copyfile -dynamiclib \
+	$(CC) $(CFLAGS) -arch $(ARCH) -include stdbool.h -D__DARWIN_NOW_CANCELABLE=1 -Ishim -I$(UP)/copyfile -dynamiclib -Wl,-undefined,dynamic_lookup \
 	  -install_name @rpath/libcopyfile_pear.dylib -o $@ $(addprefix $(UP)/copyfile/,$(CF_SRC))
 
 $(OUT)/compat: test/compat.c | $(OUT)
