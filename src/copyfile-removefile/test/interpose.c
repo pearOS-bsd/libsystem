@@ -33,13 +33,18 @@ static int w_removefile(const char *p, removefile_state_t s, removefile_flags_t 
 #define INTERPOSE(rep, orig) __attribute__((used)) static struct { const void *r; const void *o; } _ip_##orig __attribute__((section("__DATA,__interpose"))) = { (const void *)(unsigned long)&rep, (const void *)(unsigned long)&orig };
 INTERPOSE(w_copyfile, copyfile)
 INTERPOSE(w_removefile, removefile)
-INTERPOSE(pear_fcopyfile, fcopyfile)
-INTERPOSE(pear_copyfile_state_alloc, copyfile_state_alloc)
+static int first_f, first_sa, first_rat, first_rsa;
+static int w_fcopyfile(int a, int b, copyfile_state_t s, copyfile_flags_t f) { if (!first_f++) note("fcopyfile -> ours"); return pear_fcopyfile(a, b, s, f); }
+static copyfile_state_t w_state_alloc(void) { if (!first_sa++) note("copyfile_state_alloc -> ours"); return pear_copyfile_state_alloc(); }
+static int w_removefileat(int fd, const char *p, removefile_state_t s, removefile_flags_t f) { if (!first_rat++) note("removefileat -> ours"); return pear_removefileat(fd, p, s, f); }
+static removefile_state_t w_rstate_alloc(void) { if (!first_rsa++) note("removefile_state_alloc -> ours"); return pear_removefile_state_alloc(); }
+INTERPOSE(w_fcopyfile, fcopyfile)
+INTERPOSE(w_state_alloc, copyfile_state_alloc)
 INTERPOSE(pear_copyfile_state_free, copyfile_state_free)
 INTERPOSE(pear_copyfile_state_get, copyfile_state_get)
 INTERPOSE(pear_copyfile_state_set, copyfile_state_set)
-INTERPOSE(pear_removefileat, removefileat)
-INTERPOSE(pear_removefile_state_alloc, removefile_state_alloc)
+INTERPOSE(w_removefileat, removefileat)
+INTERPOSE(w_rstate_alloc, removefile_state_alloc)
 INTERPOSE(pear_removefile_state_free, removefile_state_free)
 INTERPOSE(pear_removefile_state_get, removefile_state_get)
 INTERPOSE(pear_removefile_state_set, removefile_state_set)
