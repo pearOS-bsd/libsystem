@@ -18,11 +18,18 @@ PI="-I$R/src/libsystem/include"; DD="-DDYLD_EXCLAVEKIT_UNAVAILABLE= -DDYLD_DRIVE
 COMMON="$PI $DD -I$W/Libsystem -I$Y/wrappers/spawn -DPTHREAD_DESTRUCTOR_ITERATIONS=4 --target=x86_64-apple-macosx14.0 -nostdinc -isystem $C/avail -isystem $C -isystem $RES -isystem $I -DXNU_PLATFORM_MacOSX -D_DONT_USE_CTYPE_INLINE_ -D_FORTIFY_SOURCE=0 -DLONG_BIT=64 -Os -fno-stack-protector -fno-unwind-tables -w -Wno-int-conversion -Wno-implicit-function-declaration -Wno-implicit-int -Wno-incompatible-pointer-types -Wno-incompatible-function-pointer-types"
 CFL="$COMMON -std=gnu11 -include $C/dyld_prelude.h"
 
+# the flags Apple's Xcode projects give single files (variants such as psort_b, the alias names such as fopen$DARWIN_EXTSN)
+for p in $W/Libc/*.xcodeproj $W/libpthread/*.xcodeproj $W/xnu/libsyscall/*.xcodeproj; do
+	sed -n 's|.*/\* \([^ ]*\) in [A-Za-z ]* \*/ = .*COMPILER_FLAGS = "\(.*\)"; }; };.*|\1 \2|p' $p/project.pbxproj
+done | sed -e 's/\$(FreeBSD_CFLAGS)//g' -e "s|\$(SRCROOT)|$W/Libc|g" -e 's/\$([A-Z_]*)//g' -e 's/  */ /g' | tee $B/allflags | grep -v __DARWIN_NON_CANCELABLE=0 | awk 'BEGIN { for (i = split("tre-ast.c tre-compile.c tre-match-backtrack.c tre-match-parallel.c tre-mem.c tre-parse.c tre-stack.c regerror.c regexec.c regfree.c", a, " "); i; i--) print a[i] " -DHAVE_CONFIG_H -I'"$LC"'/regex/TRE -I'"$LC"'/regex/TRE/lib -I'"$LC"'/regex/FreeBSD"; print "arc4random.c -include string.h"; }
+	NF > 1' | awk '!seen[$1]++' > $B/flags
+
 lib() {	# name "flags" files...: a static archive; files that do not compile are left out (the link says if one was needed)
 	n=$1; fl=$2; shift 2; mkdir -p $B/$n
 	cat > $B/$n/cc.sh <<CC1
 o=$B/$n/\$(echo \${1#$W/} | tr / _).o
-case \$1 in *.s) $CC -x assembler-with-cpp $COMMON -D__ASSEMBLER__ $(echo "$fl" | sed "s/-include [^ ]*//g") -c \$1 -o \$o 2>\$o.err ;; *) $CC $CFL $fl -c \$1 -o \$o 2>\$o.err ;; esac && rm \$o.err
+x=\$(awk -v f=\$(basename \$1) '\$1 == f { \$1 = ""; print; exit }' $B/flags)
+case \$1 in *.s) $CC -x assembler-with-cpp $COMMON -D__ASSEMBLER__ $(echo "$fl" | sed "s/-include [^ ]*//g") -c \$1 -o \$o 2>\$o.err ;; *) $CC $CFL $fl \$x -c \$1 -o \$o 2>\$o.err ;; esac && rm \$o.err
 CC1
 	ls "$@" 2>/dev/null | xargs -n 1 -P $(sysctl -n hw.ncpu) sh $B/$n/cc.sh
 	$AR rcs $B/lib$n.a $B/$n/*.o
@@ -31,26 +38,71 @@ CC1
 
 PF="-I$P/private -I$P/include -I$P/internal -I$P/src -I$P/src/os -I$P/src/os/resolver -DPRIVATE=1 -ffreestanding -include stdatomic.h"
 cp $W/Libsystem/alloc_once_private.h $B/inc/os/
-lib platform "-DVARIANT_STATIC=1 -DVARIANT_NO_RESOLVERS=1 -I$B/inc -I$Y/wrappers -I$Y/wrappers/libproc -I$T/private -include mach/sync_policy.h $PF" $P/src/string/generic/*.c $P/src/string/x86_64/* $P/src/simple/*.c $P/src/os/*.c $P/src/atomics/*.c $P/src/atomics/x86_64/* $P/src/setjmp/x86_64/* $P/src/setjmp/generic/*.c $P/src/cachecontrol/generic/*.c $P/src/ucontext/x86_64/*.s $P/src/ucontext/generic/*.c $P/src/timingsafe/x86_64/*
+[ -d $W/Libnotify ] || git clone -q --depth 1 https://github.com/apple-oss-distributions/Libnotify $W/Libnotify || exit 1
+mkdir -p $B/inc/mach-o $B/inc/System/sys; cp $W/cctools/include/mach-o/getsect.h $B/inc/mach-o/
+cp $W/xnu/bsd/sys/fsctl.h $B/inc/System/sys/; cp $W/Libnotify/notify.h $W/Libnotify/notify_keys.h $B/inc/
+lib platform "-DVARIANT_STATIC=1 -DVARIANT_NO_RESOLVERS=1 -I$B/inc -I$Y/wrappers -I$Y/wrappers/libproc -I$T/private -include mach/sync_policy.h $PF" $P/src/string/generic/*.c $P/src/string/x86_64/* $P/src/simple/*.c $P/src/os/*.c $P/src/atomics/*.c $P/src/atomics/x86_64/* $P/src/setjmp/x86_64/* $P/src/setjmp/generic/*.c $P/src/cachecontrol/generic/*.c $P/src/cachecontrol/x86_64/* $P/src/ucontext/x86_64/*.s $P/src/ucontext/generic/*.c $P/src/timingsafe/x86_64/*
 
 # libplatform's init.c is empty under VARIANT_STATIC, the string aliases exist only with it
 $CC $CFL -DVARIANT_NO_RESOLVERS=1 -I$B/inc -I$Y/wrappers -I$T/private -include mach/sync_policy.h $PF -c $P/src/init.c -o $B/platform_init.o || exit 1
 $CC $CFL -DVARIANT_NO_RESOLVERS=1 -I$B/inc -I$Y/wrappers $PF -c $P/src/os/alloc_once.c -o $B/platform_alloc_once.o || exit 1
 for f in $(cd $P/src/string/generic && ls ff*.c fl*.c | sed "s/\.c$//"); do $CC $CFL -DVARIANT_NO_RESOLVERS=1 $PF -c $P/src/string/generic/$f.c -o $B/platform_$f.o || exit 1; done
-YF="-I$Y/wrappers/string -I$G/include -I$Y/os -I$Y/wrappers/spawn -I$G/include/mach -DPRIVATE=1 -DLIBSYSCALL_INTERFACE=1 -I$G/sys -I$Y/mach -I$Y/wrappers -I$Y -I$Y/custom -I$Y/wrappers/libproc -I$X/osfmk -I$X/bsd -I$P/private -I$P/include -I$T/private -ffreestanding -include stdatomic.h"
-lib syscall "$YF" $G/sys/*.s $Y/mach/mach_traps.s $Y/wrappers/*.s $Y/custom/*.s $Y/wrappers/unix03/*.c $Y/wrappers/libproc/libproc.c $(ls $Y/wrappers/cancelable/*.c | grep -v -e "-base.c") $(ls $Y/mach/*.c $Y/wrappers/*.c $Y/custom/*.c $Y/os/alloc_once.c $G/mig/*User.c | grep -v -e exclaves -e _libc_funcptr -e _libc_weak_funcptr)
+YF="-I$Y/wrappers/string -I$G/include -I$Y/os -I$Y/wrappers/spawn -I$G/include/mach -DPRIVATE=1 -DLIBSYSCALL_INTERFACE=1 -I$G/sys -I$Y/mach -I$Y/wrappers -I$Y -I$Y/custom -I$Y/wrappers/libproc -I$X/osfmk -I$X/bsd -I$X/iokit -I$P/private -I$P/include -I$T/private -ffreestanding -include stdatomic.h"
+lib syscall "$YF" $G/sys/*.s $Y/mach/mach_traps.s $Y/wrappers/*.s $Y/custom/*.s $Y/wrappers/unix03/*.c $Y/wrappers/libproc/libproc.c $Y/wrappers/spawn/posix_spawn.c $(ls $Y/wrappers/cancelable/*.c | grep -v -e "-base.c") $(ls $Y/mach/*.c $Y/wrappers/*.c $Y/custom/*.c $Y/os/alloc_once.c $G/mig/*User.c | grep -v -e "-base.c" -e exclaves -e _libc_funcptr -e _libc_weak_funcptr)
 
 # pthread.c carries its own memset/bzero/memcpy for a libpthread that is a dylib of its own; here libplatform's are in the same image
 # and mach_init() calls _pthread_set_self(NULL) before __pthread_init, which only the dyld variant of the function accepts
 sed -E -e 's/^(memset|bzero|memcpy)\(/pear_unused_\1(/' -e 's/^([[:space:]]*)_pthread_set_self_internal\(p\);$/\1if (!p) return; _pthread_set_self_internal(p);/' $T/src/pthread.c > $B/pthread.c
 lib pthread "-I$T/src -D_os_xbs_chrooted=0 -DVARIANT_STATIC=1 -I$D/src/include/shim -DPTHREAD_STACK_MIN=8192 -D__POSIX_LIB__ -DBSDTHREAD_CTL_WORKQ_ALLOW_KILL=0x1000 -D__PTHREAD_EXPOSE_INTERNALS__ -include $T/private/pthread/posix_sched.h -DVARIANT_NO_RESOLVERS=1 -DPRIVATE=1 -D__PTHREAD_BUILDING_PTHREAD__=1 -DPTHREAD_LAYOUT_SPI=1 -I$T/private -I$T/src -I$T/include -I$T/include/pthread -I$M/private -I$T -I$P/private -I$P/include -I$P/internal -I$P/src/os -I$P/src/os/resolver -I$G/include -I$Y/os -ffreestanding -include stdatomic.h" $(ls $T/src/*.c | grep -v "/pthread\.c$") $B/pthread.c $T/src/pthread_asm.s $T/src/resolver/*.c
 
-LCF="-I$LC/stdio -I$LC/stdio/FreeBSD -U_DONT_USE_CTYPE_INLINE_ -I$LC/gdtoa -I$LC/gdtoa/FreeBSD -ffreestanding -include stdatomic.h -D__LIBC__ -include $R/src/libsystem/include/pear_libc.h -I$B/inc -I$LC/gen -I$Y/wrappers/libproc -I$Y/wrappers -I$T/private/pthread -I$W/dyld/include -I$X/libkern -DLIBC_NO_LIBCRASHREPORTERCLIENT -DPRIVATE=1 -D_LIBC_NO_FEATURE_VERIFICATION -Ddd_fd=__dd_fd -Ddd_loc=__dd_loc -Ddd_size=__dd_size -Ddd_buf=__dd_buf -Ddd_len=__dd_len -Ddd_seek=__dd_seek -Ddd_flags=__dd_flags -Ddd_lock=__dd_lock -Ddd_td=__dd_td -I$FEAT -I$LC/include -I$LC -I$LC/fbsdcompat -include $LC/fbsdcompat/_fbsd_compat_.h -I$W/libdispatch/src/BlocksRuntime -I$LC/gen -I$LC/gen/FreeBSD -I$LC/stdlib/FreeBSD -I$LC/darwin -I$LC/locale -I$LC/locale/FreeBSD -I$LC/stdio/FreeBSD -I$P/private -I$T/private -I$M/private -I$M/include -I$LC/stdtime/FreeBSD -include mach/sync_policy.h"
-lib c "$LCF" $(find $LC/gen $LC/stdio $LC/stdlib $LC/string $LC/locale $LC/stdtime $LC/sys $LC/darwin $LC/secure $LC/compat-43 $LC/util $LC/x86_64 $LC/uuid $LC/os $LC/gdtoa -name '*.c' -o -name '*.s' | grep -v -e /arm -e /i386 -e tests -e forceLibc -e /exclave)
+LCF="-idirafter $R/upstream/libresolv -I$LC/stdio -I$LC/stdio/FreeBSD -U_DONT_USE_CTYPE_INLINE_ -I$LC/gdtoa -I$LC/gdtoa/FreeBSD -ffreestanding -include stdatomic.h -D__LIBC__ -D__DARWIN_UNIX03=1 -D__DARWIN_64_BIT_INO_T=1 -D__DARWIN_NON_CANCELABLE=1 -D__DARWIN_VERS_1050=1 -I$LC/include/NetBSD -include $R/src/libsystem/include/pear_libc.h -I$B/inc -I$LC/gen -I$Y/wrappers/libproc -I$Y/wrappers -I$T/private/pthread -I$W/dyld/include -I$X/libkern -DLIBC_NO_LIBCRASHREPORTERCLIENT -DPRIVATE=1 -D_LIBC_NO_FEATURE_VERIFICATION -Ddd_fd=__dd_fd -Ddd_loc=__dd_loc -Ddd_size=__dd_size -Ddd_buf=__dd_buf -Ddd_len=__dd_len -Ddd_seek=__dd_seek -Ddd_flags=__dd_flags -Ddd_lock=__dd_lock -Ddd_td=__dd_td -I$FEAT -I$LC/include -I$LC -I$LC/fbsdcompat -include $LC/fbsdcompat/_fbsd_compat_.h -I$W/libdispatch/src/BlocksRuntime -I$LC/gen -I$LC/gen/FreeBSD -I$LC/stdlib/FreeBSD -I$LC/darwin -I$LC/locale -I$LC/locale/FreeBSD -I$LC/stdio/FreeBSD -I$P/private -I$T/private -I$M/private -I$M/include -I$LC/stdtime/FreeBSD -include mach/sync_policy.h"
+lib c "$LCF" $(find $LC/gen $LC/stdio $LC/stdlib $LC/string $LC/locale $LC/stdtime $LC/sys $LC/darwin $LC/secure $LC/compat-43 $LC/util $LC/db $LC/regex $LC/posix1e $LC/inet $LC/net $LC/nls $LC/x86_64 $LC/uuid $LC/os $LC/gdtoa -name '*.c' -o -name '*.s' | grep -v -e /arm -e /i386 -e tests -e forceLibc -e /exclave -e /gdtoa/_ldbl_util.c -e /gen/FreeBSD/timezone.c)	# (_ldbl_util.c is the PowerPC long double, timezone() the function is not in 64-bit Libc)
+
+# the same file again, as Apple's variant targets build it: the cancellable entry points (the base build is $NOCANCEL) and $DARWIN_EXTSN streams
+mkdir -p $B/cvar
+awk '/__DARWIN_NON_CANCELABLE=0/ { print }' $B/allflags | awk '!seen[$1]++' | while read f x; do
+	s=$(find $LC -name $f -not -path '*/tests/*' | head -1); [ -n "$s" ] || continue
+	$CC $CFL $LCF $x -c $s -o $B/cvar/nc_${f%.c}.o 2>$B/cvar/nc_${f%.c}.err && rm $B/cvar/nc_${f%.c}.err
+done
+s=$LC/gen/nanosleep.c
+$CC $CFL $LCF -U__DARWIN_NON_CANCELABLE -D__DARWIN_NON_CANCELABLE=0 -DLIBC_ALIAS_NANOSLEEP -c $s -o $B/cvar/nc_nanosleep.o 2>$B/cvar/nc_nanosleep.err && rm $B/cvar/nc_nanosleep.err
+for f in fopen fdopen; do
+	s=$(find $LC/stdio -name $f.c | head -1)
+	$CC $CFL $LCF -DLIBC_ALIAS_$(echo $f | tr a-z A-Z) -D_DARWIN_UNLIMITED_STREAMS -c $s -o $B/cvar/ext_$f.o 2>$B/cvar/ext_$f.err && rm $B/cvar/ext_$f.err
+done
+# (where the header tree still gives a cancellable variant the $NOCANCEL name, the name is set in the object)
+for o in $B/cvar/nc_*.o; do
+	args=; for s in $($NM -g -U -j $o | grep 'NOCANCEL'); do args="$args --redefine-sym $s=$(echo "$s" | sed 's/\$NOCANCEL//')"; done
+	[ -z "$args" ] || /usr/local/llvm21/bin/llvm-objcopy $args $o || exit 1
+done
+# what the base object of the same file has too (tcgetattr next to tcdrain) gets a private name
+for o in $B/cvar/nc_*.o; do
+	n=$(basename $o .o); n=${n#nc_}; args=
+	$NM -g -U -j $B/c/*_$n.c.o | sort > $B/cvar/base.syms
+	for s in $($NM -g -U -j $o | sort | comm -12 - $B/cvar/base.syms); do args="$args --redefine-sym $s=_pear_dup$s"; done
+	[ -z "$args" ] || /usr/local/llvm21/bin/llvm-objcopy $args $o || exit 1
+done
+# open$NOCANCEL and openat$NOCANCEL: open-base.c without VARIANT_CANCELABLE
+$CC $CFL $YF -c $Y/wrappers/open-base.c -o $B/cvar/open_nc.o 2>$B/cvar/open_nc.err && rm $B/cvar/open_nc.err &&
+	/usr/local/llvm21/bin/llvm-objcopy --redefine-sym _open=_open\$NOCANCEL --redefine-sym _openat=_openat\$NOCANCEL $B/cvar/open_nc.o
+echo "variants: $(ls $B/cvar/*.o 2>/dev/null | wc -l | tr -d ' ') objects, $(ls $B/cvar/*.err 2>/dev/null | wc -l | tr -d ' ') left out"
+# libsyscall's wrappers/cancelable: the files without -cancel are the $NOCANCEL entry points; the open header tree gives them the
+# plain name, so the name is set in the object
+for f in fcntl:_fcntl select:_select,_pselect pselect-darwinext:_pselect\$DARWIN_EXTSN sigsuspend:_sigsuspend; do
+	o=$(ls $B/syscall/*wrappers_cancelable_${f%%:*}.c.o); args=
+	for s in $(echo ${f#*:} | tr , ' '); do args="$args --redefine-sym $s=$s\$NOCANCEL"; done
+	/usr/local/llvm21/bin/llvm-objcopy $args $o || exit 1
+done
+
+# Mach calls that mach/mach_host.c (and friends) wrap: Apple's MIG build names the generated routine _kernelrpc_*
+for f in $B/syscall/*gen_mig_mach_hostUser.c.o $B/syscall/*gen_mig_mach_voucherUser.c.o; do
+	[ -f $f ] || continue
+	args=; for s in host_create_mach_voucher host_get_atm_diagnostic_flag host_get_multiuser_config_flags host_check_multiuser_mode mach_voucher_extract_attr_recipe; do args="$args --redefine-sym _$s=__kernelrpc_$s"; done
+	/usr/local/llvm21/bin/llvm-objcopy $args $f || exit 1
+done
 
 # magmallocProvider.h is made by dtrace from the .d on a Mac: here every probe does nothing
 awk -F'[ \t(]+' '/probe /{ n=""; for (i=1;i<=NF;i++) if ($i=="probe") n=$(i+1); u=toupper(n); printf "#define MAGMALLOC_%s(...) ((void)0)\n#define MAGMALLOC_%s_ENABLED() 0\n", u, u }' $M/src/magmallocProvider.d > $B/inc/magmallocProvider.h
-mkdir -p $B/inc/mach-o; cp $W/cctools/include/mach-o/getsect.h $B/inc/mach-o/
 lib malloc "-I$B/inc -include $R/src/libsystem/include/pear_libc.h -DPRIVATE=1 -DOS_ATOMIC_CONFIG_MEMORY_ORDER_DEPENDENCY=1 -I$M/src -I$M/include -I$M/include/malloc -I$M/private -I$M/resolver -I$P/private -I$P/include -I$T/private -I$G/include -I$W/dyld/include -DMALLOC_TARGET_DRIVERKIT=0 -I$B/inc -I$Y/wrappers -I$Y/wrappers/libproc -I$X/libkern -ffreestanding -include stdatomic.h -I$LC/gen -DTARGET_CPU_ARM64=0" $(ls $M/src/*.c | grep -v -e exclaves) $M/src/xzone_malloc/*.c
 
 # the Blocks runtime (src/libclosure)
@@ -58,7 +110,6 @@ lib blocks "-fblocks -I$R/src/libclosure -I$R/src/libclosure/include" $R/src/lib
 
 # what is closed or not built yet: ours
 $CC $CFL -I$Y/wrappers -I$LC/darwin -I$X/libsyscall/os -c $R/src/libsystem/init.c -o $B/init.o || exit 1
-$CC $CFL -c $R/src/libsystem/stubs.c -o $B/stubs.o || exit 1
 
 # libdyld: the user side of dyld (open source, dyld/upstream/dyld/libdyld)
 L=$W/llvm-libcxx/libcxx
@@ -76,14 +127,22 @@ $CXX $XFL -c \$1 -o \$o 2>\$o.err && rm \$o.err
 CC2
 ls $W/dyld/lsl/*.cpp $W/dyld/mach_o/*.cpp $W/dyld/common/*.cpp | xargs -n 1 -P $(sysctl -n hw.ncpu) sh $B/dsup/cc.sh
 $AR rcs $B/libdsup.a $B/dsup/*.o
-$LD -arch x86_64 -platform_version macos 14.0 14.0 -dylib -install_name /usr/lib/system/libdyld.dylib -undefined dynamic_lookup -o $OUT/usr/lib/system/libdyld.dylib $B/libdyld/*.o $B/libdsup.a || exit 1
-
-# libSystem: the initializer, plus what exports.txt and libdyld ask for, taken from the archives
-ARCH="$B/libsyscall.a $B/libplatform.a $B/libpthread.a $B/libc.a $B/libmalloc.a $B/libblocks.a"
-{ grep -v '^#' $R/src/libsystem/exports.txt; $NM -u $OUT/usr/lib/system/libdyld.dylib | sed 's/.* U //;s/^ *//'; } | sort -u | grep . > $B/want
-UFLAGS=$(sed 's/^/-u /' $B/want | tr '\n' ' ')
-$LD --error-limit=0 -arch x86_64 -platform_version macos 14.0 14.0 -dylib -install_name /usr/lib/libSystem.B.dylib -compatibility_version 1 -current_version 1356 \
-	-o $OUT/usr/lib/libSystem.B.dylib $B/init.o $B/stubs.o $B/platform_init.o $B/platform_f[fl]*.o $B/platform_alloc_once.o $W/dyld-obj/pear_digest.o $W/dyld-obj/pear_sha1.o $W/dyld-obj/pear_sha256c.o $W/dyld-obj/pear_sha512c.o $UFLAGS $ARCH -reexport_library $OUT/usr/lib/system/libdyld.dylib > $B/link.txt 2>&1 || {
-	grep "undefined symbol" $B/link.txt | sed 's/.*undefined symbol: //' | sort -u > $B/undefined.txt; echo "undefined: $(wc -l < $B/undefined.txt) (see $B/undefined.txt)"; grep -v "undefined symbol\|>>>" $B/link.txt | head; exit 1; }
+# the objects of each library of the split layout; where Apple's build takes only one of two files with the same symbols, so here
+S=$B/split; mkdir -p $S/libSystem.B
+for l in kernel:syscall platform:platform pthread:pthread malloc:malloc c:c blocks:blocks; do
+	mkdir -p $S/libsystem_${l%:*}; cp $B/${l#*:}/*.o $S/libsystem_${l%:*}/
+done
+cp $B/cvar/[ne]*.o $S/libsystem_c/; cp $B/cvar/open_nc.o $S/libsystem_kernel/ 2>/dev/null
+[ -f $S/libsystem_kernel/dyld-obj_libs_gen_sys_custom.s.o ] && rm $S/libsystem_kernel/xnu_libsyscall_custom_custom.s.o
+# (dyld's generator writes some of custom/*.s again into its sys/ directory, with the public alias added)
+for f in $S/libsystem_kernel/xnu_libsyscall_custom_*.s.o; do [ -f $S/libsystem_kernel/dyld-obj_libs_gen_sys__${f#$S/libsystem_kernel/xnu_libsyscall_custom_} ] && rm $f; done
+rm -f $S/libsystem_platform/*_string_generic_f[fl]*.c.o $S/libsystem_platform/*_os_alloc_once.c.o $S/libsystem_malloc/libmalloc_src_malloc_type_stubs.c.o
+cp $B/platform_init.o $B/platform_f[fl]*.o $B/platform_alloc_once.o $S/libsystem_platform/
+for l in kernel platform c malloc; do
+	$CC $CFL -DPEAR_$(echo $l | tr a-z A-Z) -c $R/src/libsystem/stubs.c -o $S/libsystem_$l/pear_stubs.o || exit 1
+done
+cp $B/init.o $S/libSystem.B/
+cp $W/dyld-obj/pear_digest.o $W/dyld-obj/pear_sha1.o $W/dyld-obj/pear_sha256c.o $W/dyld-obj/pear_sha512c.o $S/libsystem_malloc/
+python3 $R/tools/split.py $LD $NM $OUT $B $R/exports $B/libdyld/*.o $B/libdsup.a || exit 1
 cp $W/dyld-obj/dyld $OUT/usr/lib/dyld; chmod 755 $OUT/usr/lib/dyld
-echo "built: $(ls -l $OUT/usr/lib/libSystem.B.dylib | awk '{print $5}') bytes libSystem, $($NM -g --defined-only $OUT/usr/lib/libSystem.B.dylib | wc -l | tr -d ' ') exports"
+echo "built: $(ls $OUT/usr/lib/system | wc -l | tr -d ' ') libraries under usr/lib/system"

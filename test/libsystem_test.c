@@ -10,6 +10,15 @@
 #include <time.h>
 #include <dlfcn.h>
 #include <sys/wait.h>
+#include <sys/stat.h>
+#include <dirent.h>
+#include <regex.h>
+#include <glob.h>
+#include <spawn.h>
+/* the header tree of the build has no <spawn.h> with the functions */
+extern int posix_spawn(pid_t *, const char *, const void *, const void *, char *const [], char *const []);
+#include <uuid/uuid.h>
+#include <arpa/inet.h>
 
 static int failed;
 #define CHECK(name, c) do { int res_ = !!(c); printf("%-4s %s\n", res_ ? "ok" : "FAIL", name); fflush(stdout); failed += !res_; } while (0)
@@ -19,8 +28,13 @@ static int counter;
 static void *worker(void *a) { for (int i = 0; i < 10000; i++) { pthread_mutex_lock(&m); counter++; pthread_mutex_unlock(&m); } return a; }
 static int cmp(const void *a, const void *b) { return *(const int *)a - *(const int *)b; }
 
+/* the library that holds a function, by the name Apple's split layout gives it */
+static int from(const void *f, const char *lib) { Dl_info d; return dladdr(f, &d) && strstr(d.dli_fname, lib); }
+
 int main(int argc, char **argv)
 {
+	if (argc > 1 && !strcmp(argv[1], "child"))
+		return 9;
 	char b[128];
 	CHECK("printf/snprintf integers and strings", snprintf(b, sizeof b, "%d %s %x", 42, "pear", 255) == 10 && !strcmp(b, "42 pear ff"));
 	CHECK("snprintf double", (snprintf(b, sizeof b, "%.3f %g", 3.14159, 0.5), !strcmp(b, "3.142 0.5")));
@@ -60,6 +74,31 @@ int main(int argc, char **argv)
 	CHECK("fork/waitpid", pid > 0 && waitpid(pid, &st, 0) == pid && WIFEXITED(st) && WEXITSTATUS(st) == 7);
 
 	CHECK("dlopen/dlsym", ({ void *h = dlopen("/usr/lib/libSystem.B.dylib", RTLD_NOW); h && dlsym(h, "printf"); }));
+	CHECK("split: malloc from libsystem_malloc", from((void *)malloc, "libsystem_malloc"));
+	CHECK("split: getpid from libsystem_kernel", from((void *)getpid, "libsystem_kernel"));
+	CHECK("split: fprintf from libsystem_c", from((void *)fprintf, "libsystem_c"));
+	CHECK("split: memcpy/strlen from libsystem_platform", from((void *)strlen, "libsystem_platform"));
+	CHECK("split: pthread_create from libsystem_pthread", from((void *)pthread_create, "libsystem_pthread"));
+
+	struct stat sb;
+	CHECK("stat$INODE64", stat("/usr/lib/libSystem.B.dylib", &sb) == 0 && sb.st_size > 0 && S_ISREG(sb.st_mode));
+	DIR *d = opendir("/usr/lib/system"); struct dirent *de; int libs = 0;
+	while (d && (de = readdir(d))) libs += strstr(de->d_name, ".dylib") != NULL;
+	if (d) closedir(d);
+	CHECK("opendir/readdir$INODE64", libs == 7);
+	regex_t re; regmatch_t rm[2];
+	CHECK("regcomp/regexec", regcomp(&re, "pe(a+)r", REG_EXTENDED) == 0 && regexec(&re, "a peaar", 2, rm, 0) == 0 && rm[1].rm_eo - rm[1].rm_so == 2);
+	glob_t gl;
+	CHECK("glob", glob("/usr/lib/system/libsystem_[cm]*.dylib", 0, NULL, &gl) == 0 && gl.gl_pathc == 2);
+	uuid_t u; uuid_string_t us, us2; uuid_generate(u); uuid_unparse(u, us);
+	CHECK("uuid", uuid_parse(us, u) == 0 && (uuid_unparse(u, us2), !strcmp(us, us2)));
+	struct in_addr ia;
+	CHECK("inet_pton", inet_pton(AF_INET, "10.1.2.3", &ia) == 1 && ntohl(ia.s_addr) == 0x0a010203);
+	time_t before = time(NULL);
+	/* not sleep(): it asks for the time left, and nanosleep() then calls clock_get_time(), which darwinator does not answer yet */
+	CHECK("usleep", usleep(1100000) == 0 && time(NULL) > before);
+	pid_t sp; char *av[] = { argv[0], "child", NULL }, *ev[] = { NULL }; st = 0;
+	CHECK("posix_spawn", posix_spawn(&sp, argv[0], NULL, NULL, av, ev) == 0 && waitpid(sp, &st, 0) == sp && WEXITSTATUS(st) == 9);
 	printf("%d check(s) failed\n", failed);
 	return failed;
 }

@@ -13,4 +13,4 @@ sysctl kern.darwinator.dyld=1 kern.darwinator.use_cache=0 >/dev/null
 timeout 60 chroot $ROOT /usr/local/bin/libsystem_test; st=$?
 sysctl kern.darwinator.use_cache=$old >/dev/null
 [ -z "$mounted" ] || umount $ROOT/dev
-echo "status $st"; exit $st
+echo "status $st"; cat $W/libsystem-obj/split/coverage.txt 2>/dev/null; exit $st

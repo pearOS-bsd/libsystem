@@ -2,7 +2,28 @@
 
 The system C library layer (what `/usr/lib/libSystem.B.dylib` is made of): `libsyscall` (system calls and Mach traps, the user side of `darwinator`), `Libc`, `Libm`, `libpthread`, `libplatform`, `libmalloc`, `libclosure`, `libinfo`, `copyfile`, `removefile`.
 
-**Status: milestone M1** — `tools/build.sh DYLDREPO WORK OUT` (FreeBSD, llvm21) builds `dyld`, `libSystem.B.dylib` and `libdyld.dylib` as Mach-O from Apple's open sources and our `src/libsystem`; `test/run.sh WORK OUT` runs 14 checks under darwinator with the dyld cache refused.  One image for now, exports on demand (`src/libsystem/exports.txt`); what is stubbed is listed in [NO-MAC-ROADMAP.md](https://github.com/pearOS-bsd/docs/blob/main/development/NO-MAC-ROADMAP.md).  It is not yet in the pearOS image.
+**Status (2026-12-15): Apple's split layout.** `tools/build.sh DYLDREPO WORK OUT` (FreeBSD, llvm21) builds `dyld`, `/usr/lib/libSystem.B.dylib` (re-exporting) and seven libraries under `/usr/lib/system`; `test/run.sh WORK OUT` runs 27 checks under darwinator with the dyld cache refused.  Coverage of the exports of macOS 26.7.2 (`exports/`, names only; a name is not proof of behaviour):
+
+| library | exported / Apple's |
+|---|---|
+| libsystem_kernel | 1326 / 1581 |
+| libsystem_platform | 181 / 192 |
+| libsystem_pthread | 200 / 209 |
+| libsystem_malloc | 118 / 118 |
+| libsystem_c | 1194 / 1360 |
+| libsystem_blocks | 19 / 19 |
+| libdyld | built from Apple's source, not counted |
+| libsystem_m, libsystem_info | not built |
+
+`tools/split.py` puts every object in its library and leaves out only those that need a symbol nothing defines (`WORK/libsystem-obj/split/left-out.txt`: psort wants libdispatch, utmpx, filesec/ACL, arc4random.c wants corecrypto).  `src/libsystem/stubs.c` holds what says "not available" (os_log, vouchers, vm reclaim, nano zone, the Libinfo user/group lookups).  Known gap: `sleep()`/`nanosleep()` with a remainder fail under darwinator (`clock_get_time`).  Not in the pearOS image yet; on a Mac these libraries are part of the dyld cache and were not put in place of Apple's.
+
+## Libraries that do replace Apple's on a Mac
+| library | build | test on macOS (CI, `.github/workflows/mac.yml`) |
+|---|---|---|
+| `libiconv.2.dylib`, `libcharset.1.dylib`, 25 modules in `/usr/lib/i18n` | `src/libiconv/build.sh OUT` | macOS 26: the same 989 lines of output as Apple's, loaded with `DYLD_LIBRARY_PATH` |
+| `libresolv.9.dylib` (155 of 155 exports) | `src/libresolv/build.sh OUT` | macOS 15 and 26: the same 389 lines as Apple's, loaded with `DYLD_LIBRARY_PATH` |
+
+The data libiconv reads (`/usr/share/i18n`) is the system's.
 
 Source: the open projects at github.com/apple-oss-distributions (APSL 2.0); our changes are marked as such.
 
