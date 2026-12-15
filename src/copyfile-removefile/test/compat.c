@@ -291,7 +291,7 @@ int main(int argc, char **argv) {
 	for (const char **s = cf_syms; *s; s++) printf("  libcopyfile %s %s\n", *s, dlsym(cf, *s) ? "yes" : "no");
 	for (const char **s = rf_syms; *s; s++) printf("  libremovefile %s %s\n", *s, dlsym(rf, *s) ? "yes" : "no");
 	char tmpl[] = "/tmp/pear-compat-XXXXXX"; if (!mkdtemp(tmpl)) return 3;
-	strcpy(root, tmpl); setvbuf(stdout, NULL, _IOLBF, 0); umask(022);
+	if (!realpath(tmpl, root)) return 3; setvbuf(stdout, NULL, _IOLBF, 0); umask(022);
 	cf_scenarios(); rf_scenarios();
 	rmrf(root);
 	return 0;
