@@ -5,6 +5,10 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
+      - name: probe (APFS purgeable constants inside the system libremovefile)
+        continue-on-error: true
+        run: |
+          dyld_info -disassemble /usr/lib/system/libremovefile.dylib 2>&1 | grep -n -i -B6 -A3 "fsctl" | head -80
       - name: Build upstream copyfile and removefile, run the same program against the system's and ours
         run: make -C src/copyfile-removefile test
       - uses: actions/upload-artifact@v4

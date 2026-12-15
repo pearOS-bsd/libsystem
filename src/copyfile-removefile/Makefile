@@ -17,11 +17,11 @@ $(OUT):
 	mkdir -p $(OUT)
 
 $(OUT)/libremovefile_pear.dylib: $(addprefix $(UP)/removefile/,$(RM_SRC)) | $(OUT)
-	$(CC) $(CFLAGS) -arch $(ARCH) -D__DARWIN_NON_CANCELABLE=1 -I$(UP)/removefile -dynamiclib \
+	$(CC) $(CFLAGS) -arch $(ARCH) -D__DARWIN_NON_CANCELABLE=1 -Ishim -I$(UP)/removefile -dynamiclib \
 	  -install_name @rpath/libremovefile_pear.dylib -o $@ $(addprefix $(UP)/removefile/,$(RM_SRC))
 
 $(OUT)/libcopyfile_pear.dylib: $(addprefix $(UP)/copyfile/,$(CF_SRC)) | $(OUT)
-	$(CC) $(CFLAGS) -arch $(ARCH) -D__DARWIN_NOW_CANCELABLE=1 -I$(UP)/copyfile -dynamiclib \
+	$(CC) $(CFLAGS) -arch $(ARCH) -D__DARWIN_NOW_CANCELABLE=1 -Ishim -I$(UP)/copyfile -dynamiclib \
 	  -install_name @rpath/libcopyfile_pear.dylib -o $@ $(addprefix $(UP)/copyfile/,$(CF_SRC))
 
 $(OUT)/compat: test/compat.c | $(OUT)
