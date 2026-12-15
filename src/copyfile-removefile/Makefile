@@ -32,7 +32,8 @@ $(OUT)/compat: test/compat.c | $(OUT)
 test: all
 	cd $(OUT) && ./compat system > system.txt 2> system.err; echo "system rc=$$?"
 	cd $(OUT) && ./compat pear   > pear.txt   2> pear.err;   echo "pear rc=$$?"
-	@grep -h '^LIB ' $(OUT)/system.txt $(OUT)/pear.txt
+	@cat $(OUT)/system.err $(OUT)/pear.err
+	@grep -h "^LIB " $(OUT)/system.txt $(OUT)/pear.txt
 	@grep -v '^LIB ' $(OUT)/system.txt > $(OUT)/system.cmp
 	@grep -v '^LIB ' $(OUT)/pear.txt   > $(OUT)/pear.cmp
 	@wc -l $(OUT)/system.cmp
