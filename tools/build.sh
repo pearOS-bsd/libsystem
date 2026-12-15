@@ -21,7 +21,7 @@ CFL="$COMMON -std=gnu11 -include $C/dyld_prelude.h"
 # the flags Apple's Xcode projects give single files (variants such as psort_b, the alias names such as fopen$DARWIN_EXTSN)
 for p in $W/Libc/*.xcodeproj $W/libpthread/*.xcodeproj $W/xnu/libsyscall/*.xcodeproj; do
 	sed -n 's|.*/\* \([^ ]*\) in [A-Za-z ]* \*/ = .*COMPILER_FLAGS = "\(.*\)"; }; };.*|\1 \2|p' $p/project.pbxproj
-done | sed -e 's/\$(FreeBSD_CFLAGS)//g' -e "s|\$(SRCROOT)|$W/Libc|g" -e 's/\$([A-Z_]*)//g' -e 's/  */ /g' | tee $B/allflags | grep -v __DARWIN_NON_CANCELABLE=0 | awk 'BEGIN { for (i = split("tre-ast.c tre-compile.c tre-match-backtrack.c tre-match-parallel.c tre-mem.c tre-parse.c tre-stack.c regerror.c regexec.c regfree.c", a, " "); i; i--) print a[i] " -DHAVE_CONFIG_H -I'"$LC"'/regex/TRE -I'"$LC"'/regex/TRE/lib -I'"$LC"'/regex/FreeBSD"; print "arc4random.c -include string.h"; }
+done | sed -e 's/\$(FreeBSD_CFLAGS)//g' -e "s|\$(SRCROOT)|$W/Libc|g" -e 's/\$([A-Z_]*)//g' -e 's/  */ /g' | tee $B/allflags | grep -v __DARWIN_NON_CANCELABLE=0 | awk 'BEGIN { for (i = split("tre-ast.c tre-compile.c tre-match-backtrack.c tre-match-parallel.c tre-mem.c tre-parse.c tre-stack.c regerror.c regexec.c regfree.c", a, " "); i; i--) print a[i] " -DHAVE_CONFIG_H -I'"$LC"'/regex/TRE -I'"$LC"'/regex/TRE/lib -I'"$LC"'/regex/FreeBSD"; print "arc4random.c -include string.h"; print "si_compare.c -include pear_netsrc.h"; print "si_getaddrinfo.c -include pear_netsrc.h"; }
 	NF > 1' | awk '!seen[$1]++' > $B/flags
 
 lib() {	# name "flags" files...: a static archive; files that do not compile are left out (the link says if one was needed)
@@ -105,6 +105,12 @@ done
 awk -F'[ \t(]+' '/probe /{ n=""; for (i=1;i<=NF;i++) if ($i=="probe") n=$(i+1); u=toupper(n); printf "#define MAGMALLOC_%s(...) ((void)0)\n#define MAGMALLOC_%s_ENABLED() 0\n", u, u }' $M/src/magmallocProvider.d > $B/inc/magmallocProvider.h
 lib malloc "-I$B/inc -include $R/src/libsystem/include/pear_libc.h -DPRIVATE=1 -DOS_ATOMIC_CONFIG_MEMORY_ORDER_DEPENDENCY=1 -I$M/src -I$M/include -I$M/include/malloc -I$M/private -I$M/resolver -I$P/private -I$P/include -I$T/private -I$G/include -I$W/dyld/include -DMALLOC_TARGET_DRIVERKIT=0 -I$B/inc -I$Y/wrappers -I$Y/wrappers/libproc -I$X/libkern -ffreestanding -include stdatomic.h -I$LC/gen -DTARGET_CPU_ARM64=0" $(ls $M/src/*.c | grep -v -e exclaves) $M/src/xzone_malloc/*.c
 
+# libsystem_info: Libinfo (the user, group, host and service databases)
+[ -d $W/Libinfo ] || git clone -q --depth 1 https://github.com/apple-oss-distributions/Libinfo $W/Libinfo || exit 1
+I_=$W/Libinfo
+mkdir -p $B/inc/dispatch; cp $W/libdispatch/private/*.h $B/inc/dispatch/
+lib info "-I$I_/Libinfo -I$I_/lookup.subproj -I$I_/gen.subproj -I$I_/membership.subproj -I$I_/rpc.subproj -I$W/libdispatch/private -I$W/libdispatch -idirafter $R/upstream/libresolv -idirafter $LC/include -I$B/inc -DDS_AVAILABLE -I$LC -I$Y/wrappers -I$Y/wrappers/libproc -ffreestanding -include stdatomic.h" $I_/lookup.subproj/*.c $I_/gen.subproj/*.c $I_/membership.subproj/*.c
+
 # the Blocks runtime (src/libclosure)
 lib blocks "-fblocks -I$R/src/libclosure -I$R/src/libclosure/include" $R/src/libclosure/*.c $R/src/libclosure/*.cpp
 
@@ -129,7 +135,7 @@ ls $W/dyld/lsl/*.cpp $W/dyld/mach_o/*.cpp $W/dyld/common/*.cpp | xargs -n 1 -P $
 $AR rcs $B/libdsup.a $B/dsup/*.o
 # the objects of each library of the split layout; where Apple's build takes only one of two files with the same symbols, so here
 S=$B/split; mkdir -p $S/libSystem.B
-for l in kernel:syscall platform:platform pthread:pthread malloc:malloc c:c blocks:blocks; do
+for l in kernel:syscall platform:platform pthread:pthread malloc:malloc c:c blocks:blocks info:info; do
 	mkdir -p $S/libsystem_${l%:*}; cp $B/${l#*:}/*.o $S/libsystem_${l%:*}/
 done
 cp $B/cvar/[ne]*.o $S/libsystem_c/; cp $B/cvar/open_nc.o $S/libsystem_kernel/ 2>/dev/null
@@ -138,7 +144,7 @@ cp $B/cvar/[ne]*.o $S/libsystem_c/; cp $B/cvar/open_nc.o $S/libsystem_kernel/ 2>
 for f in $S/libsystem_kernel/xnu_libsyscall_custom_*.s.o; do [ -f $S/libsystem_kernel/dyld-obj_libs_gen_sys__${f#$S/libsystem_kernel/xnu_libsyscall_custom_} ] && rm $f; done
 rm -f $S/libsystem_platform/*_string_generic_f[fl]*.c.o $S/libsystem_platform/*_os_alloc_once.c.o $S/libsystem_malloc/libmalloc_src_malloc_type_stubs.c.o
 cp $B/platform_init.o $B/platform_f[fl]*.o $B/platform_alloc_once.o $S/libsystem_platform/
-for l in kernel platform c malloc; do
+for l in kernel platform c malloc info; do
 	$CC $CFL -DPEAR_$(echo $l | tr a-z A-Z) -c $R/src/libsystem/stubs.c -o $S/libsystem_$l/pear_stubs.o || exit 1
 done
 cp $B/init.o $S/libSystem.B/

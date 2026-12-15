@@ -19,6 +19,11 @@
 extern int posix_spawn(pid_t *, const char *, const void *, const void *, char *const [], char *const []);
 #include <uuid/uuid.h>
 #include <arpa/inet.h>
+#include <pwd.h>
+#include <grp.h>
+#include <netdb.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
 
 static int failed;
 #define CHECK(name, c) do { int res_ = !!(c); printf("%-4s %s\n", res_ ? "ok" : "FAIL", name); fflush(stdout); failed += !res_; } while (0)
@@ -85,7 +90,7 @@ int main(int argc, char **argv)
 	DIR *d = opendir("/usr/lib/system"); struct dirent *de; int libs = 0;
 	while (d && (de = readdir(d))) libs += strstr(de->d_name, ".dylib") != NULL;
 	if (d) closedir(d);
-	CHECK("opendir/readdir$INODE64", libs == 7);
+	CHECK("opendir/readdir$INODE64", libs == 8);
 	regex_t re; regmatch_t rm[2];
 	CHECK("regcomp/regexec", regcomp(&re, "pe(a+)r", REG_EXTENDED) == 0 && regexec(&re, "a peaar", 2, rm, 0) == 0 && rm[1].rm_eo - rm[1].rm_so == 2);
 	glob_t gl;
@@ -97,6 +102,26 @@ int main(int argc, char **argv)
 	time_t before = time(NULL);
 	/* not sleep(): it asks for the time left, and nanosleep() then calls clock_get_time(), which darwinator does not answer yet */
 	CHECK("usleep", usleep(1100000) == 0 && time(NULL) > before);
+	/* Libinfo, on the files run.sh puts in ROOT/etc */
+	struct passwd *pw = getpwnam("pear");
+	CHECK("getpwnam (Libinfo, /etc)", pw && pw->pw_uid == 501 && !strcmp(pw->pw_dir, "/Users/pear"));
+	CHECK("split: getpwnam from libsystem_info", from((void *)getpwnam, "libsystem_info"));
+	pw = getpwuid(0);
+	CHECK("getpwuid", pw && !strcmp(pw->pw_name, "root"));
+	struct group *gr = getgrnam("staff");
+	CHECK("getgrnam", gr && gr->gr_gid == 20 && gr->gr_mem[0] && !strcmp(gr->gr_mem[0], "pear"));
+	struct addrinfo hint = { .ai_family = AF_INET, .ai_socktype = SOCK_STREAM }, *ai = NULL;
+	CHECK("getaddrinfo numeric", getaddrinfo("10.1.2.3", "80", &hint, &ai) == 0 && ai &&
+	    ntohl(((struct sockaddr_in *)ai->ai_addr)->sin_addr.s_addr) == 0x0a010203 && ntohs(((struct sockaddr_in *)ai->ai_addr)->sin_port) == 80);
+	if (ai) freeaddrinfo(ai);
+	ai = NULL;
+	CHECK("getaddrinfo from /etc/hosts", getaddrinfo("pearhost", NULL, &hint, &ai) == 0 && ai &&
+	    ntohl(((struct sockaddr_in *)ai->ai_addr)->sin_addr.s_addr) == 0xc0000207);
+	if (ai) freeaddrinfo(ai);
+	struct sockaddr_in sa = { .sin_len = sizeof sa, .sin_family = AF_INET, .sin_port = htons(80), .sin_addr.s_addr = htonl(0x0a010203) };
+	char h[64], sv[32];
+	CHECK("getnameinfo numeric", getnameinfo((struct sockaddr *)&sa, sizeof sa, h, sizeof h, sv, sizeof sv, NI_NUMERICHOST | NI_NUMERICSERV) == 0 &&
+	    !strcmp(h, "10.1.2.3") && !strcmp(sv, "80"));
 	pid_t sp; char *av[] = { argv[0], "child", NULL }, *ev[] = { NULL }; st = 0;
 	CHECK("posix_spawn", posix_spawn(&sp, argv[0], NULL, NULL, av, ev) == 0 && waitpid(sp, &st, 0) == sp && WEXITSTATUS(st) == 9);
 	printf("%d check(s) failed\n", failed);

@@ -9,7 +9,7 @@
 #include <string.h>
 #include <errno.h>
 
-/* Built once for each library of the split layout: PEAR_KERNEL, PEAR_PLATFORM, PEAR_C, PEAR_MALLOC */
+/* Built once for each library of the split layout: PEAR_KERNEL, PEAR_PLATFORM, PEAR_C, PEAR_MALLOC, PEAR_INFO */
 
 #ifdef PEAR_KERNEL
 /* mach_vm_reclaim (deferred reclaim ring) is not built: libmalloc's xzone allocator is told it is not there (KERN_NOT_SUPPORTED) */
@@ -53,6 +53,10 @@ void explicit_bzero(void *p, size_t n) { memset(p, 0, n); __asm__ volatile("" : 
 #endif
 
 #ifdef PEAR_C
+/* Libc's sys/recv.c and send.c do not build as the plain (cancellable) names here: the same one line each */
+extern long recvfrom(int, void *, size_t, int, void *, void *), sendto(int, const void *, size_t, int, const void *, unsigned);
+long recv(int s, void *b, size_t n, int f) { return recvfrom(s, b, n, f, 0, 0); }
+long send(int s, const void *b, size_t n, int f) { return sendto(s, b, n, f, 0, 0); }
 /* os/assumes.c does not compile (os_log): a failed assertion just stops */
 void _os_crash(const char *m) { (void)m; __builtin_trap(); }
 void _os_crash_msg(const char *m, ...) { (void)m; __builtin_trap(); }
@@ -72,13 +76,6 @@ uint32_t arc4random_uniform(uint32_t upper)
 	return r % upper;
 }
 /* the user and group database is Libinfo (libsystem_info), not built yet: nothing is found */
-/* if_nametoindex is Libinfo's too: no interface has a name (inet_pton's "%scope" suffix then needs a number) */
-unsigned if_nametoindex(const char *n) { (void)n; errno = ENXIO; return 0; }
-void *getpwnam(const char *n) { (void)n; return 0; }
-void *getpwuid(uint32_t u) { (void)u; return 0; }
-void *getgrnam(const char *n) { (void)n; return 0; }
-int getgrouplist(const char *n, int g, int *groups, int *count) { (void)n; if (*count < 1) return -1; groups[0] = g; *count = 1; return 0; }
-int32_t getgroupcount(const char *n, unsigned g) { (void)n; (void)g; return 1; }
 /* os_log, CrashReporter and notifyd's client are not there */
 void os_log_send_and_compose(void) {}
 struct crashreporter_annotations_t { const char *message, *message2, *signature, *backtrace; unsigned long long abort_cause; } gCRAnnotations;
@@ -98,4 +95,39 @@ void pear_verbose_abort(const char *f, ...) { (void)f; abort(); }
 /* only Apple's Dyld.framework fills it (introspection of other processes) */
 const void *pear_no_introspection(void) __asm__("__Z32dyldFrameworkIntrospectionVtablev");
 const void *pear_no_introspection(void) { return 0; }
+#endif
+
+#ifdef PEAR_INFO
+/* Libinfo's modules that need XPC (opendirectoryd, mDNSResponder) are not built: Libinfo's own search module goes on to the files of /etc */
+void *si_module_static_ds(void) { return 0; }
+void *si_module_static_mdns(void) { return 0; }
+void *si_module_static_muser(void) { return 0; }
+void *si_module_static_darwin_directory(void) { return 0; }
+/* notifyd's client and asl are not there: no change notifications (the files are read again), no log */
+uint32_t notify_register_check(const char *n, int *t) { (void)n; if (t) *t = -1; return 1000000; }
+uint32_t notify_check(int t, int *c) { (void)t; if (c) *c = 1; return 1000000; }
+uint32_t notify_peek(int t, uint32_t *v) { (void)t; if (v) *v = 0; return 1000000; }
+void *asl_new(unsigned t) { (void)t; return 0; }
+int asl_set(void *m, const char *k, const char *v) { (void)m; (void)k; (void)v; return 0; }
+void asl_free(void *m) { (void)m; }
+int asl_log(void *c, void *m, int l, const char *f, ...) { (void)c; (void)m; (void)l; (void)f; return 0; }
+/* dispatch_once is libdispatch's: the same contract (a predicate that is ~0 when done), by spinning; not exported as Apple's */
+void dispatch_once_f(long *p, void *ctx, void (*fn)(void *))
+{
+	long v = __atomic_load_n(p, __ATOMIC_ACQUIRE);
+	if (v == ~0L) return;
+	v = 0;
+	if (__atomic_compare_exchange_n(p, &v, 1, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) { fn(ctx); __atomic_store_n(p, ~0L, __ATOMIC_RELEASE); }
+	else while (__atomic_load_n(p, __ATOMIC_ACQUIRE) != ~0L) usleep(100);
+}
+/* libdispatch's queues are not there: the asynchronous lookups of si_module.c answer before they return */
+void *dispatch_get_global_queue(long priority, unsigned long flags) { (void)priority; (void)flags; return 0; }
+struct pear_block { void *isa; int flags, reserved; void (*invoke)(void *); };
+static void pear_call(void *b) { ((struct pear_block *)b)->invoke(b); }
+void dispatch_once(long *p, void *block) { dispatch_once_f(p, block, pear_call); }
+void *dispatch_queue_create(const char *label, void *attr) { (void)label; (void)attr; return 0; }
+void *dispatch_queue_attr_make_with_qos_class(void *a, unsigned c, int p) { (void)a; (void)c; (void)p; return 0; }
+void dispatch_release(void *o) { (void)o; }
+int h_errno;
+void dispatch_async(void *queue, void *block) { (void)queue; pear_call(block); }
 #endif

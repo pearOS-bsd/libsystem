@@ -2,7 +2,7 @@
 
 The system C library layer (what `/usr/lib/libSystem.B.dylib` is made of): `libsyscall` (system calls and Mach traps, the user side of `darwinator`), `Libc`, `Libm`, `libpthread`, `libplatform`, `libmalloc`, `libclosure`, `libinfo`, `copyfile`, `removefile`.
 
-**Status (2026-12-15): Apple's split layout.** `tools/build.sh DYLDREPO WORK OUT` (FreeBSD, llvm21) builds `dyld`, `/usr/lib/libSystem.B.dylib` (re-exporting) and seven libraries under `/usr/lib/system`; `test/run.sh WORK OUT` runs 27 checks under darwinator with the dyld cache refused.  Coverage of the exports of macOS 26.7.2 (`exports/`, names only; a name is not proof of behaviour):
+**Status (2026-12-15): Apple's split layout.** `tools/build.sh DYLDREPO WORK OUT` (FreeBSD, llvm21) builds `dyld`, `/usr/lib/libSystem.B.dylib` (re-exporting) and eight libraries under `/usr/lib/system`; `test/run.sh WORK OUT` runs 34 checks under darwinator with the dyld cache refused.  Coverage of the exports of macOS 26.7.2 (`exports/`, names only; a name is not proof of behaviour):
 
 | library | exported / Apple's |
 |---|---|
@@ -10,12 +10,13 @@ The system C library layer (what `/usr/lib/libSystem.B.dylib` is made of): `libs
 | libsystem_platform | 181 / 192 |
 | libsystem_pthread | 200 / 209 |
 | libsystem_malloc | 118 / 118 |
-| libsystem_c | 1194 / 1360 |
+| libsystem_c | 1196 / 1360 |
 | libsystem_blocks | 19 / 19 |
 | libdyld | built from Apple's source, not counted |
-| libsystem_m, libsystem_info | not built |
+| libsystem_info | 249 / 431 |
+| libsystem_m | not built |
 
-`tools/split.py` puts every object in its library and leaves out only those that need a symbol nothing defines (`WORK/libsystem-obj/split/left-out.txt`: psort wants libdispatch, utmpx, filesec/ACL, arc4random.c wants corecrypto).  `src/libsystem/stubs.c` holds what says "not available" (os_log, vouchers, vm reclaim, nano zone, the Libinfo user/group lookups).  Known gap: `sleep()`/`nanosleep()` with a remainder fail under darwinator (`clock_get_time`).  Not in the pearOS image yet; on a Mac these libraries are part of the dyld cache and were not put in place of Apple's.
+`tools/split.py` puts every object in its library and leaves out only those that need a symbol nothing defines (`WORK/libsystem-obj/split/left-out.txt`: psort wants libdispatch, utmpx, filesec/ACL, arc4random.c wants corecrypto).  `src/libsystem/stubs.c` holds what says "not available" (os_log, asl, vouchers, vm reclaim, nano zone, notifyd) and what stands in for libdispatch in Libinfo.  Libinfo answers from the files of `/etc` through its own search and cache modules; its XPC modules (opendirectoryd, mDNSResponder) need libxpc and are not built, so there is no DNS and no `membership` API.  Known gap: `sleep()`/`nanosleep()` with a remainder fail under darwinator (`clock_get_time`).  Not in the pearOS image yet; on a Mac these libraries are part of the dyld cache and were not put in place of Apple's.
 
 ## Libraries that do replace Apple's on a Mac
 | library | build | test on macOS (CI, `.github/workflows/mac.yml`) |

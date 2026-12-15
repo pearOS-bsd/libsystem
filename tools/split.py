@@ -10,7 +10,7 @@ import glob, os, subprocess, sys
 ld, nm, out, work, exports = sys.argv[1:6]
 dyldin = sys.argv[6:]		# libdyld.dylib is linked from these (its own parts, and libdsup.a on demand)
 S = os.path.join(work, 'split')
-LIBS = ['libsystem_kernel', 'libsystem_platform', 'libsystem_pthread', 'libsystem_malloc', 'libsystem_c', 'libsystem_blocks']
+LIBS = ['libsystem_kernel', 'libsystem_platform', 'libsystem_pthread', 'libsystem_malloc', 'libsystem_c', 'libsystem_blocks', 'libsystem_info']
 LINKER = ('___dso_handle', 'dyld_stub_binder', '__mh_dylib_header')
 
 def symbols(path):
