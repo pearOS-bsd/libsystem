@@ -1,0 +1,45 @@
+#!/bin/sh
+# SPDX-License-Identifier: BSD-2-Clause (our script; the sources are Apple's open projects, APSL-2.0, fetched by git, and ours in src/small)
+# The small libraries that Apple's libSystem re-exports and that our libraries and daemons import from, as Mach-O dylibs under OUT/usr/lib/system:
+#   libmacho (cctools), libcopyfile (copyfile), libsystem_notify (Libnotify), and ours: libquarantine (none quarantined), libsystem_sandbox, libsystem_darwin (os_variant_*), libsystem_asl (syslog)
+#   sh tools/small-libs.sh DYLDREPO WORK OUT [NAME...]      (same WORK and OUT as build.sh; run after it)
+# Each exports what it defines of Apple's list for that library (exports/NAME.exp).  Names that Apple's library has and ours does not are listed in OUT/small-libs-missing.txt.
+R=$(cd "$(dirname "$0")/.." && pwd); D=$(cd "$1" && pwd) || exit 1; W=$(cd "$2" && pwd); mkdir -p "$3"; OUT=$(cd "$3" && pwd); shift 3
+. $R/tools/env.sh
+B=$W/small-obj; mkdir -p $B $OUT/usr/lib/system
+for r in copyfile Libnotify; do [ -d $W/$r ] || git clone -q --depth 1 https://github.com/apple-oss-distributions/$r $W/$r || exit 1; done
+[ -d $W/cctools/libmacho ] || { echo "no $W/cctools/libmacho"; exit 1; }
+mkdir -p $B/inc/Kernel/sys; cp $X/bsd/sys/decmpfs.h $B/inc/Kernel/sys/
+build() {	# name install-name-version "flags" files...
+	n=$1; ver=$2; fl=$3; shift 3; mkdir -p $B/$n; rm -f $B/$n/*.o $B/$n/*.err
+	cat > $B/$n/cc.sh <<CC1
+o=$B/$n/\$(basename \$1).o
+$CC $CFL -DPRIVATE=1 -I$Y/wrappers -I$Y/wrappers/libproc -I$G/include -I$W/dyld/include -I$X/libkern $fl -c \$1 -o \$o 2>\$o.err && rm \$o.err
+CC1
+	ls "$@" | xargs -n 1 -P 8 sh $B/$n/cc.sh
+	echo "$n: $(ls $B/$n/*.o 2>/dev/null | wc -l | tr -d ' ') objects, $(ls $B/$n/*.err 2>/dev/null | wc -l | tr -d ' ') failed"
+	for e in $B/$n/*.err; do [ -f $e ] && { echo "== $e"; head -4 $e; }; done
+	# exports: what this library defines of Apple's list for it
+	$NM -g -U -j $B/$n/*.o | sort -u > $B/$n/defined.txt
+	sort -u $R/exports/$n.exp > $B/$n/apple.txt 2>/dev/null || : > $B/$n/apple.txt
+	comm -12 $B/$n/defined.txt $B/$n/apple.txt > $B/$n/export.list
+	$LD -arch x86_64 -platform_version macos 14.0 14.0 -dylib --error-limit=0 -install_name /usr/lib/system/$n.dylib -compatibility_version 1 -current_version $ver \
+		-undefined dynamic_lookup -exported_symbols_list $B/$n/export.list -o $OUT/usr/lib/system/$n.dylib $B/$n/*.o || return 1
+	echo "$n: exports $(wc -l < $B/$n/export.list | tr -d ' ') of Apple's $(wc -l < $B/$n/apple.txt | tr -d ' ')"
+	comm -13 $B/$n/defined.txt $B/$n/apple.txt | sed "s/^/$n /" >> $B/missing.txt
+}
+: > $B/missing.txt
+NAMES="$*"
+for n in libmacho libquarantine libcopyfile libsystem_notify libsystem_sandbox libsystem_darwin libsystem_asl; do
+	[ -z "$NAMES" ] || case " $NAMES " in *" $n "*) ;; *) continue;; esac
+	case $n in
+	libmacho) build libmacho 1010 "-idirafter $W/cctools/include" $W/cctools/libmacho/arch.c $W/cctools/libmacho/getsecbyname.c $W/cctools/libmacho/getsegbyname.c $W/cctools/libmacho/slot_name.c $W/cctools/libmacho/swap.c $W/cctools/libmacho/get_end.c ;;
+	libcopyfile) build libcopyfile 223 "-I$R/src/libsystem/include -I$W/copyfile -I$W/Libinfo/membership.subproj -I$W/libsystem-obj/inc -I$B/inc" $W/copyfile/copyfile.c $W/copyfile/xattr_flags.c ;;
+	libsystem_notify) sh $R/tools/notify.sh $D $W $OUT || echo "libsystem_notify: not built" ;;
+	libquarantine) build libquarantine 1 "" $R/src/small/quarantine.c ;;
+	libsystem_sandbox) build libsystem_sandbox 1 "" $R/src/small/sandbox.c ;;
+	libsystem_darwin) build libsystem_darwin 1 "" $R/src/small/darwin.c ;;
+	libsystem_asl) build libsystem_asl 1 "" $R/src/small/asl.c ;;
+	esac
+done
+cp $B/missing.txt $OUT/small-libs-missing.txt
