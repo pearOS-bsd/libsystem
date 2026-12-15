@@ -6,4 +6,9 @@
 #include <stdlib.h>
 #define os_assert(e) do { if (!(e)) { fprintf(stderr, "os_assert failed: %s (%s:%d)\n", #e, __FILE__, __LINE__); abort(); } } while (0)
 #define OS_BUG_CLIENT(code, tag, msg) do { fprintf(stderr, "%s client bug: %s\n", (tag), (msg)); abort(); } while (0)
+#define OS_BUG_INTERNAL(code, tag, msg) do { fprintf(stderr, "%s internal bug: %s\n", (tag), (msg)); abort(); } while (0)
+#ifndef os_unlikely
+#define os_unlikely(x) __builtin_expect(!!(x), 0)
+#define os_likely(x) __builtin_expect(!!(x), 1)
+#endif
 #endif
