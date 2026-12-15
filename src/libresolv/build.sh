@@ -20,7 +20,7 @@ for f in "$U"/*.c; do
 	$CC -Os -fno-common -w -I"$U" -I"$B/inc" -I"$S/include" -c "$f" -o "$o"
 	objs="$objs $o"
 done
-$CC -dynamiclib -install_name /usr/lib/libresolv.9.dylib -compatibility_version 1 -current_version 96 -pthread \
+$CC -dynamiclib -install_name /usr/lib/libresolv.9.dylib -compatibility_version 1 -current_version 1 -pthread \
 	-Wl,-exported_symbols_list,"$R/exports/libresolv.9.exp" -o "$OUT/usr/lib/libresolv.9.dylib" $objs $LDFLAGS
 rm -rf "$B"
 echo "built $OUT/usr/lib/libresolv.9.dylib"
