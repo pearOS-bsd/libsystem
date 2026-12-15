@@ -1,0 +1,9 @@
+name: libnotify (macOS)
+on: [push, pull_request, workflow_dispatch]
+jobs:
+  libnotify:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build upstream Libnotify's client library as a private dylib and compare it with the system's
+        run: make -C src/libnotify test
