@@ -26,7 +26,7 @@ $(OUT)/libremovefile_pear.dylib: $(addprefix $(UP)/removefile/,$(RM_SRC)) | $(OU
 $(OUT)/stubs/libquarantine.tbd $(OUT)/stubs/libxpcpriv.tbd: | $(OUT)
 	mkdir -p $(OUT)/stubs
 	sh tools/mktbd.sh /usr/lib/system/libquarantine.dylib '' > $(OUT)/stubs/libquarantine.tbd
-	sh tools/mktbd.sh /usr/lib/system/libxpc.dylib _xpc_runtime_is_app_sandboxed > $(OUT)/stubs/libxpcpriv.tbd
+	sh tools/mktbd.sh /usr/lib/system/libxpc.dylib __xpc_runtime_is_app_sandboxed > $(OUT)/stubs/libxpcpriv.tbd
 
 $(OUT)/libcopyfile_pear.dylib: $(addprefix $(UP)/copyfile/,$(CF_SRC)) $(OUT)/stubs/libquarantine.tbd | $(OUT)
 	$(CC) $(CFLAGS) -arch $(ARCH) -include stdbool.h -D__DARWIN_NOW_CANCELABLE=1 -Ishim -I$(UP)/copyfile -dynamiclib -L$(OUT)/stubs -lquarantine -lxpcpriv \
