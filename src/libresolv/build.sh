@@ -19,7 +19,7 @@ cp "$H/dyld/include/mach-o/dyld_priv.h" "$B/inc/mach-o/"
 objs=
 for f in "$U"/*.c; do
 	o=$B/$(basename "$f" .c).o
-	$CC -Os -fno-common -w -I"$U" -I"$B/inc" -c "$f" -o "$o"
+	$CC -Os -fno-common -w -I"$U" -I"$B/inc" -I"$S/include" -c "$f" -o "$o"
 	objs="$objs $o"
 done
 $CC -dynamiclib -install_name /usr/lib/libresolv.9.dylib -compatibility_version 1 -current_version 96 -pthread \

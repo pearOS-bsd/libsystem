@@ -31,7 +31,7 @@ $CC -dynamiclib -install_name /usr/lib/libiconv.2.dylib -compatibility_version 7
 	-o "$OUT/usr/lib/libiconv.2.dylib" $objs $LDFLAGS
 
 mod() {	# name directory source
-	$CC $CF -I"$U/libiconv_modules/$2" -dynamiclib -install_name /usr/lib/i18n/lib$1.dylib -compatibility_version 1 -current_version 1 \
+	$CC $CF -I"$U/libiconv_modules/$2" -I"$U/libiconv_modules/UTF8" -dynamiclib -install_name /usr/lib/i18n/lib$1.dylib -compatibility_version 1 -current_version 1 \
 		-o "$OUT/usr/lib/i18n/lib$1.dylib" "$U/libiconv_modules/$2/$3.c" "$OUT/usr/lib/libiconv.2.dylib" $LDFLAGS
 }
 for n in BIG5 DECHanyu DECKanji EUC EUCTW GBK2K HZ ISO2022 JOHAB MSKanji UES UTF1632 UTF7 UTF8 UTF8MAC VIQR ZW \
