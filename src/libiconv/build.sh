@@ -9,7 +9,8 @@ set -e
 S=$(cd "$(dirname "$0")" && pwd); R=$(cd "$S/../.." && pwd); U=$R/upstream/libiconv; OUT=${1:?usage: $0 OUT}
 CC=${CC:-cc}; B=$OUT/obj-iconv
 mkdir -p "$B" "$OUT/usr/lib/i18n"
-CF="-Os -fno-common -w -I$S/include -I$U/citrus"
+# the three paths are in the private paths.h of Apple's Libc, not in the SDK
+CF="-Os -fno-common -w -I$S/include -I$U/citrus -D_PATH_ESDB=\"/usr/share/i18n/esdb\" -D_PATH_CSMAPPER=\"/usr/share/i18n/csmapper\" -D_PATH_I18NMODULE=\"/usr/lib/i18n\""
 M="-DBUILDING_LIBICONV -DBUILDING_DLL -DENABLE_RELOCATABLE -DIN_LIBRARY -DNO_XMALLOC -DPIC -Drelocate=libiconv_relocate -Dset_relocation_prefix=libiconv_set_relocation_prefix"
 
 $CC $CF -dynamiclib -install_name /usr/lib/libcharset.1.dylib -compatibility_version 2 -current_version 2 \
