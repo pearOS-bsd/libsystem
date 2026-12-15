@@ -180,8 +180,19 @@ static void cf_scenarios(void) {
 	r = cp(P("cf/src/a.txt"), P("cf/nodir/x"), NULL, COPYFILE_ALL);
 	printf("  nodir r=%d errno=%d\n", r, r ? errno : 0);
 	printf("== xattr_flags helpers\n");
-	{ typeof(&xattr_name_with_flags) nw = F(cf, xattr_name_with_flags);
-	  if (nw) { const char *n[] = { "com.apple.foo", "foo" }; for (int i = 0; i < 2; i++) for (int f = 0; f < 8; f++) { char *o = nw(n[i], (xattr_flags_t)f); printf("  %s flags=%d -> %s\n", n[i], f, o ? o : "(null)"); free(o); } } }
+	{ /* xattr_flags.h is in no SDK: own prototypes (xattr_flags_t is uint64_t, intents are unsigned) */
+	  char *(*nw)(const char *, unsigned long long) = dlsym(cf, "xattr_name_with_flags");
+	  char *(*nwo)(const char *) = dlsym(cf, "xattr_name_without_flags");
+	  unsigned long long (*ff)(const char *) = dlsym(cf, "xattr_flags_from_name");
+	  int (*pi)(const char *, unsigned) = dlsym(cf, "xattr_preserve_for_intent");
+	  int (*iw)(unsigned, unsigned long long) = dlsym(cf, "xattr_intent_with_flags");
+	  const char *n[] = { "com.apple.foo", "foo", "com.apple.quarantine", "com.apple.metadata:kMDItemWhereFroms", "com.apple.foo#PS", "x#N", "a#b#C", "" };
+	  for (int i = 0; i < 8; i++) {
+		if (nw) for (int f = 0; f < 16; f++) { char *o = nw(n[i], f); printf("  with(%s,%d) = %s\n", n[i], f, o ? o : "(null)"); char *o2 = o && nwo ? nwo(o) : 0; printf("    without = %s from_name = %llu\n", o2 ? o2 : "(null)", o && ff ? ff(o) : 0ULL); free(o); free(o2); }
+		if (pi) for (unsigned in = 0; in < 6; in++) printf("  preserve(%s,%u) = %d\n", n[i], in, pi(n[i], in));
+	  }
+	  if (iw) for (unsigned in = 0; in < 6; in++) for (int f = 0; f < 16; f++) printf("  intent(%u,%d) = %d\n", in, f, iw(in, f));
+	}
 }
 
 /* ---------- removefile ---------- */
