@@ -9,6 +9,12 @@ jobs:
         continue-on-error: true
         run: |
           dyld_info -disassemble /usr/lib/system/libremovefile.dylib 2>&1 | grep -n -i -B6 -A3 "fsctl" | head -80
+      - name: probe (who exports qtn_*)
+        continue-on-error: true
+        run: |
+          dyld_info -dependents /usr/lib/system/libcopyfile.dylib | head -30
+          dyld_info -imports /usr/lib/system/libcopyfile.dylib | grep -i -E "qtn|xpc" | head
+          for l in libquarantine libxpc libsystem_c; do echo == $l; dyld_info -exports /usr/lib/system/$l.dylib | grep -E "qtn_error|qtn_xattr|_xpc_runtime_is_app" ; done
       - name: probe (headers in the SDK)
         continue-on-error: true
         run: |
