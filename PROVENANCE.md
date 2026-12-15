@@ -18,3 +18,8 @@ Everything under `upstream/` is unmodified source of other open projects, copied
 
 ## Fetched at build time (not stored here)
 `tools/build.sh` compiles the clones that `dyld/tools/sdk/fetch-sources.sh` and `build-dyld.sh` make in WORK: xnu `xnu-12377.121.6`, Libc `Libc-1752.120.2`, libplatform `libplatform-375.120.2`, libpthread `libpthread-539.100.4`, dyld `dyld-1378`, and unpinned heads of libmalloc, Libsystem, cctools (APSL 2.0 / Apache-2.0, per file headers).  `upstream/` here is not what is compiled.  `Libsystem/init.c` is read for the order of initialisation only.
+
+| folder | origin | commit | licence | files |
+|---|---|---|---|---|
+| `upstream/libiconv` | apple-oss-distributions/libiconv (`citrus/`, `libiconv_modules/`, `xcodeconfig/`) | `f96c1fc` (libiconv-115.100.1) | BSD 2/3-clause (file headers) | compiled by `src/libiconv/build.sh`; Apple's `libcharset.c` (APSL 1.0) and the generated data `i18n/` are not copied |
+| `upstream/libresolv` | apple-oss-distributions/libresolv | `e48cd91` (libresolv-96) | APSL 2.0 (`APPLE_LICENSE`), ISC and BSD file headers | sources and headers |
