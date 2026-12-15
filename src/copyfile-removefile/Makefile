@@ -11,7 +11,7 @@ ARCH   ?= $(shell uname -m)
 RM_SRC = removefile.c removefile_random.c removefile_rename_unlink.c removefile_sunlink.c removefile_tree_walker.c
 CF_SRC = copyfile.c xattr_flags.c
 
-all: $(OUT)/libremovefile_pear.dylib $(OUT)/libcopyfile_pear.dylib $(OUT)/compat
+all: $(OUT)/libremovefile_pear.dylib $(OUT)/libcopyfile_pear.dylib $(OUT)/compat $(OUT)/libpear_interpose.dylib $(OUT)/rmtool
 
 $(OUT):
 	mkdir -p $(OUT)
@@ -34,6 +34,22 @@ $(OUT)/libcopyfile_pear.dylib: $(addprefix $(UP)/copyfile/,$(CF_SRC)) $(OUT)/stu
 
 $(OUT)/compat: test/compat.c | $(OUT)
 	$(CC) -O0 -g -Wno-everything -arch $(ARCH) -o $@ test/compat.c
+
+# One dylib for DYLD_INSERT_LIBRARIES: our copyfile + removefile with every entry point renamed pear_<name>, plus the
+# interpose table (test/interpose.c).  Run on a Mac where SIP is off: see `make interpose-test`.
+RENAME = copyfile fcopyfile copyfile_state_alloc copyfile_state_free copyfile_state_get copyfile_state_set removefile removefileat removefile_state_alloc removefile_state_free removefile_state_get removefile_state_set removefile_cancel
+INTERPOSE_DEFS = $(foreach n,$(RENAME),-D$(n)=pear_$(n))
+# (the renamed sources and the unrenamed interpose table are separate compilation units)
+$(OUT)/libpear_interpose.dylib: $(addprefix $(UP)/copyfile/,$(CF_SRC)) $(addprefix $(UP)/removefile/,$(RM_SRC)) test/interpose.c $(OUT)/stubs/libquarantine.tbd | $(OUT)
+	mkdir -p $(OUT)/ip
+	for f in $(addprefix $(UP)/copyfile/,$(CF_SRC)) $(addprefix $(UP)/removefile/,$(RM_SRC)); do \
+	  $(CC) $(CFLAGS) -arch $(ARCH) -include stdbool.h -D__DARWIN_NOW_CANCELABLE=1 -Ishim -I$(UP)/copyfile -I$(UP)/removefile $(INTERPOSE_DEFS) \
+	    -c $$f -o $(OUT)/ip/$$(basename $$f .c).o || exit 1; done
+	$(CC) $(CFLAGS) -arch $(ARCH) -Ishim -c test/interpose.c -o $(OUT)/ip/interpose.o
+	$(CC) -arch $(ARCH) -dynamiclib -L$(OUT)/stubs -lquarantine -lxpcpriv -install_name @rpath/libpear_interpose.dylib -o $@ $(OUT)/ip/*.o
+
+$(OUT)/rmtool: test/rmtool.c | $(OUT)
+	$(CC) -O0 -g -Wno-everything -arch $(ARCH) -o $@ test/rmtool.c
 
 # Same program, two libraries: "system" loads /usr/lib/system, "pear" loads ours by path.
 test: all
