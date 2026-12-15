@@ -6,16 +6,14 @@
 set -e
 S=$(cd "$(dirname "$0")" && pwd); R=$(cd "$S/../.." && pwd); U=$R/upstream/libresolv; OUT=${1:?usage: $0 OUT [HEADERS]}
 CC=${CC:-cc}; B=$OUT/obj-resolv; H=${2:-$OUT/headers}
-mkdir -p "$B/inc/mach-o" "$OUT/usr/lib" "$H"
+mkdir -p "$B/inc" "$OUT/usr/lib" "$H"
 get() { [ -d "$H/$1" ] || git clone -q --depth 1 --branch "$2" "https://github.com/apple-oss-distributions/$1" "$H/$1"; }
 get configd configd-1405.100.8
 get Libnotify Libnotify-348.100.7
 get Libinfo Libinfo-600
-get dyld dyld-1378
 cp "$H/configd/dnsinfo/dnsinfo.h" "$H/Libnotify/notify_private.h" "$H/Libinfo/lookup.subproj/si_module.h" \
 	"$H/Libinfo/lookup.subproj/netdb_async.h" "$H/Libinfo/lookup.subproj/si_data.h" "$H/Libinfo/lookup.subproj/ils.h" \
 	"$H/Libinfo/lookup.subproj/aliasdb.h" "$B/inc/"
-cp "$H/dyld/include/mach-o/dyld_priv.h" "$B/inc/mach-o/"
 objs=
 for f in "$U"/*.c; do
 	o=$B/$(basename "$f" .c).o

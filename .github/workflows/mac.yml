@@ -6,11 +6,8 @@ on:
   workflow_dispatch:
 jobs:
   libiconv:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-15-intel, macos-26-intel]
-    runs-on: ${{ matrix.os }}
+    # macOS 26 only: the libiconv source is that release's (libiconv-115); macOS 15's library converts UTF-7 and //TRANSLIT differently
+    runs-on: macos-26-intel
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
