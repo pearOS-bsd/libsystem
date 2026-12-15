@@ -11,7 +11,7 @@ ARCH   ?= $(shell uname -m)
 RM_SRC = removefile.c removefile_random.c removefile_rename_unlink.c removefile_sunlink.c removefile_tree_walker.c
 CF_SRC = copyfile.c xattr_flags.c
 
-all: $(OUT)/libremovefile_pear.dylib $(OUT)/libcopyfile_pear.dylib $(OUT)/compat $(OUT)/libpear_interpose.dylib $(OUT)/rmtool
+all: $(OUT)/libremovefile_pear.dylib $(OUT)/libcopyfile_pear.dylib $(OUT)/compat $(OUT)/libpear_interpose.dylib $(OUT)/rmtool $(OUT)/cptool
 
 $(OUT):
 	mkdir -p $(OUT)
@@ -74,4 +74,20 @@ exports: all
 	  echo "  only in ours:"; comm -13 $(OUT)/$$l.system.exp $(OUT)/$$l.pear.exp | sed 's/^/    /'; \
 	done
 
-.PHONY: all test exports clean
+.PHONY: all test exports interpose-test clean
+
+$(OUT)/cptool: test/cptool.c | $(OUT)
+	$(CC) -O0 -g -Wno-everything -arch $(ARCH) -o $@ test/cptool.c
+
+# The same tools run with the system libraries, then with DYLD_INSERT_LIBRARIES sending every call to ours; the log
+# of the interposer proves whose code ran.  Works for any non-platform program with SIP on; with SIP off (the Mac VM)
+# it also works for /bin/cp.
+interpose-test: all $(OUT)/cptool
+	mkdir -p $(OUT)/it/a/sub && echo data > $(OUT)/it/a/sub/f && cp -R $(OUT)/it/a $(OUT)/it/a2
+	cd $(OUT) && ./cptool it/a it/b_system && ./rmtool -r it/a2
+	cd $(OUT) && PEAR_INTERPOSE_LOG=$$PWD/interpose.log DYLD_INSERT_LIBRARIES=$$PWD/libpear_interpose.dylib ./cptool it/a it/b_pear
+	mkdir -p $(OUT)/it/c && echo x > $(OUT)/it/c/f
+	cd $(OUT) && PEAR_INTERPOSE_LOG=$$PWD/interpose.log DYLD_INSERT_LIBRARIES=$$PWD/libpear_interpose.dylib ./rmtool -r it/c
+	cat $(OUT)/interpose.log
+	grep -q "copyfile -> ours" $(OUT)/interpose.log && grep -q "removefile -> ours" $(OUT)/interpose.log && echo "interposed: ours ran"
+	diff -r $(OUT)/it/b_system $(OUT)/it/b_pear && test ! -e $(OUT)/it/c && echo "interposed copy identical, interposed remove done"

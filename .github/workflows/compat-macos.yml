@@ -7,6 +7,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build upstream copyfile and removefile, run the same program against the system's and ours, diff
         run: make -C src/copyfile-removefile test
+      - name: DYLD_INSERT_LIBRARIES: ours in place of the system's in a real process
+        run: make -C src/copyfile-removefile interpose-test
       - name: Export tables (system vs ours)
         if: always()
         run: make -C src/copyfile-removefile exports
