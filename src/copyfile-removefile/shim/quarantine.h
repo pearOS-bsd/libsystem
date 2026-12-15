@@ -8,7 +8,7 @@
 typedef struct _qtn_file *qtn_file_t;
 #define QTN_SERIALIZED_DATA_MAX 1024
 #define QTN_FLAG_DO_NOT_TRANSLOCATE 0x0100
-extern const char *qtn_xattr_name;
+#define qtn_xattr_name "com.apple.quarantine"  /* a macro, not an export: dlopen of the first build failed with "symbol not found _qtn_xattr_name" */
 extern qtn_file_t qtn_file_alloc(void);
 extern void qtn_file_free(qtn_file_t);
 extern qtn_file_t qtn_file_clone(const qtn_file_t);
