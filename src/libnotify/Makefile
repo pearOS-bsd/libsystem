@@ -35,5 +35,29 @@ check: mig
 	@for f in $(SRC) $(OUT)/mig/notify_ipcUser.c; do echo "== $$f"; \
 	  $(CC) $(CFLAGS) -arch $(ARCH) -fsyntax-only -ferror-limit=0 -Ishim -I$(OUT)/gen -I$(UP) -I$(OUT)/mig $$f 2>&1 | grep -E "error" | sed 's/.*error: //' | sort | uniq -c | sort -rn | head -40; done
 
-test: check
+# the full build: sources + MIG client stubs + the collections of Libc, linked against the system's libSystem
+MIGDIR = $(OUT)/mig
+$(OUT)/libnotify_pear.dylib: mig
+	cd $(MIGDIR) && xcrun mig -arch $(ARCH) -I$(CURDIR)/shim -I$(CURDIR)/$(OUT)/gen -user notify_old_ipcUser.c -header notify_old_ipc.h -server /dev/null -sheader /dev/null $(CURDIR)/$(UP)/notify_old_ipc.defs 2>&1 | head
+	$(CC) $(CFLAGS) -arch $(ARCH) -Ishim -I$(OUT)/gen -I$(UP) -I$(MIGDIR) -I$(COLL)/Source -dynamiclib -install_name @rpath/libnotify_pear.dylib -o $@ \
+	  $(SRC) $(MIGDIR)/notify_ipcUser.c $(MIGDIR)/notify_old_ipcUser.c $(COLL)/Source/collections_set.c $(COLL)/Source/collections_map.c \
+	  -Wl,-undefined,dynamic_lookup
+
+$(OUT)/notify_compat: test/notify_compat.c | $(OUT)
+	$(CC) -O0 -g -Wno-everything -arch $(ARCH) -o $@ test/notify_compat.c
+
+$(OUT):
+	mkdir -p $(OUT)
+
+test: check $(OUT)/libnotify_pear.dylib $(OUT)/notify_compat
+	cd $(OUT) && ./notify_compat system > system.txt 2> system.err; echo "system rc=$$?"
+	cd $(OUT) && ./notify_compat pear > pear.txt 2> pear.err; echo "pear rc=$$?"
+	cd $(OUT) && ./notify_compat pear cross > cross.txt 2> cross.err; echo "cross rc=$$?"
+	@cat $(OUT)/system.err $(OUT)/pear.err $(OUT)/cross.err
+	@grep -h "^LIB " $(OUT)/system.txt $(OUT)/pear.txt
+	@grep -v '^LIB ' $(OUT)/system.txt > $(OUT)/system.cmp; grep -v '^LIB ' $(OUT)/pear.txt > $(OUT)/pear.cmp
+	@wc -l $(OUT)/system.cmp
+	@sed -n '/== cross/,$$p' $(OUT)/cross.txt
+	diff -u $(OUT)/system.cmp $(OUT)/pear.cmp && echo "libnotify: identical behaviour"
+
 .PHONY: gen gen2 mig check test
