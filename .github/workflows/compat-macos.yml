@@ -1,0 +1,14 @@
+name: compat (macOS)
+on: [push, pull_request, workflow_dispatch]
+jobs:
+  copyfile-removefile:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build upstream copyfile and removefile, run the same program against the system's and ours
+        run: make -C src/copyfile-removefile test
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: compat-transcripts
+          path: src/copyfile-removefile/out/*.txt
