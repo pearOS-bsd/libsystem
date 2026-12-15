@@ -33,6 +33,13 @@ int voucher_mach_msg_fill_aux_supported(void) { return 0; }
 unsigned voucher_mach_msg_fill_aux(void *a, unsigned n) { (void)a; (void)n; return 0; }
 /* one image holds no table of string functions for the kernel library */
 void __libkernel_platform_init(const void *f) { (void)f; }
+
+/* the MIG routines of host_priv.defs are generated under the names r_host_get_special_port / r_host_set_special_port (dyld's migshim keeps
+ * them apart from the kernel's own); Apple's libsystem_kernel exports the plain names */
+extern int r_host_get_special_port(unsigned host_priv, int node, int which, unsigned *port);
+extern int r_host_set_special_port(unsigned host_priv, int which, unsigned port);
+int host_get_special_port(unsigned host_priv, int node, int which, unsigned *port) { return r_host_get_special_port(host_priv, node, which, port); }
+int host_set_special_port(unsigned host_priv, int which, unsigned port) { return r_host_set_special_port(host_priv, which, port); }
 /* mach/error_codes.c needs IOKit's headers: mach_error_string has no texts */
 char _mach_errors[64 * 1024];
 #endif
@@ -61,6 +68,20 @@ long send(int s, const void *b, size_t n, int f) { return sendto(s, b, n, f, 0, 
 void _os_crash(const char *m) { (void)m; __builtin_trap(); }
 void _os_crash_msg(const char *m, ...) { (void)m; __builtin_trap(); }
 void _os_assert_log(uint64_t code) { (void)code; }
+/* creat() as Apple's Libc/compat-43 has it: open for writing, create, truncate (the cancellable $NOCANCEL variant is built by build.sh's variants) */
+extern int open(const char *, int, ...);
+int creat(const char *path, unsigned short mode) { return open(path, 0x0001 /* O_WRONLY */ | 0x0200 /* O_CREAT */ | 0x0400 /* O_TRUNC */, mode); }
+/* Apple's _os_assumes_log (Libc/os/assumes.c) packs an os_log record; there is no os_log here, so the failure goes to stderr (once per call) */
+uint64_t _os_assumes_log(uint64_t code)
+{
+	char b[48]; int n = 0, i; const char *p = "os_assumes: assertion failed, code 0x";
+	while (*p) b[n++] = *p++;
+	for (i = 60; i >= 0; i -= 4) b[n++] = "0123456789abcdef"[(code >> i) & 15];
+	b[n++] = '\n';
+	extern long write(int, const void *, unsigned long);
+	write(2, b, n);
+	return code;
+}
 /* arc4random.c needs corecrypto's generator: the kernel's entropy on every call */
 void arc4random_buf(void *p, size_t n)
 {
