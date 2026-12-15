@@ -1,8 +1,8 @@
 /*
  * SPDX-License-Identifier: BSD-2-Clause
  * The initializer of our libSystem.B.dylib.  dyld runs it before any other; the order of the calls is the one of Apple's
- * Libsystem/init.c (apple-oss-distributions/Libsystem, read for the order, not copied).  Not started yet, because the library
- * behind them does not exist in this build: libdispatch_init, _libxpc_initializer, _libtrace_init, __libdarwin_init,
+ * Libsystem/init.c (apple-oss-distributions/Libsystem, read for the order, not copied).  libdispatch_init and _libxpc_initializer run when
+ * libdispatch and libxpc are re-exported (tools/umbrella.sh).  Not started yet: _libtrace_init, __libdarwin_init,
  * the sanitizers and __malloc_late_init.
  */
 #include <stddef.h>
@@ -39,20 +39,26 @@ extern void _malloc_fork_prepare(void), _malloc_fork_parent(void), _malloc_fork_
 extern void _libc_fork_child(void), _mach_fork_child(void);
 extern void _dyld_atfork_prepare(void), _dyld_atfork_parent(void), _dyld_fork_child(void);
 
+/* libdispatch and libxpc, re-exported by libSystem.B (tools/umbrella.sh); weak, so that a libSystem built without them still loads */
+extern void libdispatch_init(void) __attribute__((weak_import));
+extern void _libxpc_initializer(void) __attribute__((weak_import));
+extern void dispatch_atfork_prepare(void) __attribute__((weak_import)), dispatch_atfork_parent(void) __attribute__((weak_import)), dispatch_atfork_child(void) __attribute__((weak_import));
+extern void xpc_atfork_prepare(void) __attribute__((weak_import)), xpc_atfork_parent(void) __attribute__((weak_import)), xpc_atfork_child(void) __attribute__((weak_import));
+
 static void atfork_prepare(unsigned int flags, ...)
 {
 	(void)flags;
-	_pthread_atfork_prepare_handlers(); _dyld_atfork_prepare(); _malloc_fork_prepare(); _pthread_atfork_prepare();
+	_pthread_atfork_prepare_handlers(); if (xpc_atfork_prepare) xpc_atfork_prepare(); if (dispatch_atfork_prepare) dispatch_atfork_prepare(); _dyld_atfork_prepare(); _malloc_fork_prepare(); _pthread_atfork_prepare();
 }
 static void atfork_parent(unsigned int flags, ...)
 {
 	(void)flags;
-	_pthread_atfork_parent(); _malloc_fork_parent(); _dyld_atfork_parent(); _pthread_atfork_parent_handlers();
+	_pthread_atfork_parent(); _malloc_fork_parent(); _dyld_atfork_parent(); if (dispatch_atfork_parent) dispatch_atfork_parent(); if (xpc_atfork_parent) xpc_atfork_parent(); _pthread_atfork_parent_handlers();
 }
 static void atfork_child(unsigned int flags, ...)
 {
 	(void)flags;
-	_mach_fork_child(); _pthread_atfork_child(); _malloc_fork_child(); _dyld_fork_child(); _pthread_atfork_child_handlers();
+	_mach_fork_child(); _pthread_atfork_child(); _malloc_fork_child(); _dyld_fork_child(); if (dispatch_atfork_child) dispatch_atfork_child(); if (xpc_atfork_child) xpc_atfork_child(); _pthread_atfork_child_handlers();
 }
 
 __attribute__((constructor))
@@ -79,4 +85,6 @@ libSystem_initializer(int argc, const char *argv[], const char *envp[], const ch
 	__malloc_init(apple);
 	_dyld_initializer();
 	__pthread_late_init(envp, apple, vars);
+	if (libdispatch_init) libdispatch_init();	/* Apple's order: dispatch after libpthread's late init, then libxpc */
+	if (_libxpc_initializer) _libxpc_initializer();
 }

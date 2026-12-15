@@ -117,6 +117,7 @@ dyldlink([path(l) for l in LIBS])
 
 cmd = [ld, '-arch', 'x86_64', '-platform_version', 'macos', '14.0', '14.0', '-dylib', '--error-limit=0',
        '-install_name', '/usr/lib/libSystem.B.dylib', '-compatibility_version', '1', '-current_version', '1356',
+       '-undefined', 'dynamic_lookup',	# init.o's weak references to libdispatch and libxpc (re-exported later by umbrella.sh)
        '-o', os.path.join(out, 'usr/lib/libSystem.B.dylib')] + sorted(glob.glob(os.path.join(S, 'libSystem.B', '*.o')))
 for l in LIBS + ['libdyld']:
     cmd += ['-reexport_library', path(l)]
