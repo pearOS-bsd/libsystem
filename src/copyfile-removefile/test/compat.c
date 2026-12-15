@@ -280,8 +280,9 @@ int main(int argc, char **argv) {
 		strcpy(cfp, "/usr/lib/system/libcopyfile.dylib");
 		strcpy(rfp, "/usr/lib/system/libremovefile.dylib");
 	}
-	cf = dlopen(cfp, RTLD_NOW | RTLD_LOCAL); rf = dlopen(rfp, RTLD_NOW | RTLD_LOCAL);
-	if (!cf || !rf) { fprintf(stderr, "dlopen failed: %s\n", dlerror()); return 2; }
+	cf = dlopen(cfp, RTLD_NOW | RTLD_LOCAL); if (!cf) fprintf(stderr, "dlopen %s: %s\n", cfp, dlerror());
+	rf = dlopen(rfp, RTLD_NOW | RTLD_LOCAL); if (!rf) fprintf(stderr, "dlopen %s: %s\n", rfp, dlerror());
+	if (!cf || !rf) return 2;
 	/* the image behind copyfile()/removefile() is what dladdr reports; the system ones live in the dyld cache */
 	lib_line("copyfile", cf, "copyfile"); lib_line("removefile", rf, "removefile");
 	printf("== exports present\n");
