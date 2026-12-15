@@ -80,3 +80,24 @@ test: check $(OUT)/libnotify_pear.dylib $(OUT)/notify_compat missing exports
 	diff -u $(OUT)/system.cmp $(OUT)/pear.cmp && echo "libnotify: identical behaviour"
 
 .PHONY: gen gen2 mig check missing exports test
+
+# ---- DYLD_INSERT_LIBRARIES: ours in place of the system's in real programs (notifyutil is a platform binary: needs SIP off) ----
+RENAME_N = notify_cancel notify_check notify_dump_status notify_get_event notify_get_state notify_is_valid_token notify_monitor_file notify_peek \
+  notify_post notify_register_check notify_register_dispatch notify_register_file_descriptor notify_register_mach_port notify_register_plain \
+  notify_register_signal notify_resume notify_resume_pid notify_set_options notify_set_state notify_simple_post notify_suspend notify_suspend_pid _notify_fork_child
+IP_DEFS = $(foreach n,$(RENAME_N),-D$(n)=pear_$(n))
+IP_SRC = $(SRC) $(OUT)/mig/notify_ipcUser.c $(OUT)/mig/notify_old_ipcUser.c $(COLL)/Source/collections_set.c $(COLL)/Source/collections_map.c
+
+$(OUT)/libpear_notify_interpose.dylib: $(OUT)/libnotify_pear.dylib test/interpose.c
+	mkdir -p $(OUT)/ip
+	sed 's/^_/_pear_/' $(OUT)/exports.list > $(OUT)/ip.exports
+	for f in $(IP_SRC); do \
+	  $(CC) $(CFLAGS) -fvisibility=hidden -arch $(ARCH) -Ishim -I$(OUT)/gen -I$(UP) -I$(OUT)/mig -I$(COLL)/Source $(IP_DEFS) -c $$f -o $(OUT)/ip/$$(basename $$f .c).o || exit 1; done
+	$(CC) -O2 -arch $(ARCH) -c test/interpose.c -o $(OUT)/ip/zz_interpose.o
+	$(CC) -arch $(ARCH) -dynamiclib -install_name @rpath/libpear_notify_interpose.dylib -o $@ $(OUT)/ip/*.o -Wl,-undefined,dynamic_lookup \
+	  -Wl,-exported_symbols_list,$(OUT)/ip.exports
+
+interpose-test: $(OUT)/libpear_notify_interpose.dylib
+	sh test/interpose-run.sh $(OUT)
+
+.PHONY: interpose-test
