@@ -19,7 +19,7 @@ typedef struct {
 	uint32_t (*reg_check)(const char *, int *);
 	uint32_t (*reg_plain)(const char *, int *);
 	uint32_t (*reg_signal)(const char *, int, int *);
-	uint32_t (*reg_fd)(const char *, int *, int *);
+	uint32_t (*reg_fd)(const char *, int *, int, int *);
 	uint32_t (*reg_port)(const char *, mach_port_t *, int, int *);
 	uint32_t (*reg_dispatch)(const char *, int *, dispatch_queue_t, notify_handler_t);
 	uint32_t (*check)(int, int *);
@@ -90,7 +90,7 @@ static void single(lib_t *L, lib_t *O) {
 	L->post(name("s")); ms(500); printf("  signals after 2 posts = %d\n", sig_count);
 	L->cancel(t); L->post(name("s")); ms(300); printf("  signals after cancel+post = %d\n", sig_count);
 	printf("== file descriptor\n");
-	{ int fd = -1; printf("  reg_fd r=%u\n", L->reg_fd(name("f"), &fd, &t)); L->post(name("f")); ms(300);
+	{ int fd = -1; printf("  reg_fd r=%u\n", L->reg_fd(name("f"), &fd, 0, &t)); L->post(name("f")); ms(300);
 	  struct pollfd p = { fd, POLLIN, 0 }; int pr = poll(&p, 1, 1000); int val = -1; ssize_t n = pr > 0 ? read(fd, &val, 4) : -1;
 	  printf("  poll=%d read=%zd token_matches=%d\n", pr, n, n == 4 && (int)__builtin_bswap32(val) == t); L->cancel(t); close(fd); }
 	printf("== mach port\n");

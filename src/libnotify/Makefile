@@ -37,11 +37,15 @@ check: mig
 
 # the full build: sources + MIG client stubs + the collections of Libc, linked against the system's libSystem
 MIGDIR = $(OUT)/mig
-$(OUT)/libnotify_pear.dylib: mig
+# Apple builds with every symbol private except the public interface; the export list is the one of the running system.
+$(OUT)/exports.list: | $(OUT)
+	dyld_info -exports /usr/lib/system/libsystem_notify.dylib | awk '$$1 ~ /^0x/ {print $$2}' > $@
+
+$(OUT)/libnotify_pear.dylib: mig $(OUT)/exports.list
 	cd $(MIGDIR) && xcrun mig -arch $(ARCH) -I$(CURDIR)/shim -I$(CURDIR)/$(OUT)/gen -user notify_old_ipcUser.c -header notify_old_ipc.h -server /dev/null -sheader /dev/null $(CURDIR)/$(UP)/notify_old_ipc.defs 2>&1 | head
-	$(CC) $(CFLAGS) -arch $(ARCH) -Ishim -I$(OUT)/gen -I$(UP) -I$(MIGDIR) -I$(COLL)/Source -dynamiclib -install_name @rpath/libnotify_pear.dylib -o $@ \
+	$(CC) $(CFLAGS) -fvisibility=hidden -arch $(ARCH) -Ishim -I$(OUT)/gen -I$(UP) -I$(MIGDIR) -I$(COLL)/Source -dynamiclib -install_name @rpath/libnotify_pear.dylib -o $@ \
 	  $(SRC) $(MIGDIR)/notify_ipcUser.c $(MIGDIR)/notify_old_ipcUser.c $(COLL)/Source/collections_set.c $(COLL)/Source/collections_map.c \
-	  -Wl,-undefined,dynamic_lookup
+	  -Wl,-undefined,dynamic_lookup -Wl,-exported_symbols_list,$(OUT)/exports.list
 
 $(OUT)/notify_compat: test/notify_compat.c | $(OUT)
 	$(CC) -O0 -g -Wno-everything -arch $(ARCH) -o $@ test/notify_compat.c
@@ -56,7 +60,15 @@ $(OUT)/resolve: test/resolve.c | $(OUT)
 missing: $(OUT)/libnotify_pear.dylib $(OUT)/resolve
 	nm -u $(OUT)/libnotify_pear.dylib | awk '{print $$NF}' | sed 's/^_//' | $(OUT)/resolve
 
-test: check $(OUT)/libnotify_pear.dylib $(OUT)/notify_compat missing
+# export tables: the system's libsystem_notify against ours (Apple's project builds with GCC_SYMBOLS_PRIVATE_EXTERN = YES)
+exports: $(OUT)/libnotify_pear.dylib
+	dyld_info -exports /usr/lib/system/libsystem_notify.dylib | awk '$$1 ~ /^0x/ {print $$2}' | sort > $(OUT)/notify.system.exp
+	dyld_info -exports $(OUT)/libnotify_pear.dylib | awk '$$1 ~ /^0x/ {print $$2}' | sort > $(OUT)/notify.pear.exp
+	@echo "libsystem_notify: system exports $$(wc -l < $(OUT)/notify.system.exp), ours $$(wc -l < $(OUT)/notify.pear.exp), common $$(comm -12 $(OUT)/notify.system.exp $(OUT)/notify.pear.exp | wc -l)"
+	@echo "  only in the system's:"; comm -23 $(OUT)/notify.system.exp $(OUT)/notify.pear.exp | sed 's/^/    /'
+	@echo "  only in ours:"; comm -13 $(OUT)/notify.system.exp $(OUT)/notify.pear.exp | sed 's/^/    /'
+
+test: check $(OUT)/libnotify_pear.dylib $(OUT)/notify_compat missing exports
 	cd $(OUT) && ./notify_compat system > system.txt 2> system.err; echo "system rc=$$?"
 	cd $(OUT) && ./notify_compat pear > pear.txt 2> pear.err; echo "pear rc=$$?"
 	cd $(OUT) && ./notify_compat pear cross > cross.txt 2> cross.err; echo "cross rc=$$?"
@@ -67,4 +79,4 @@ test: check $(OUT)/libnotify_pear.dylib $(OUT)/notify_compat missing
 	@sed -n '/== cross/,$$p' $(OUT)/cross.txt
 	diff -u $(OUT)/system.cmp $(OUT)/pear.cmp && echo "libnotify: identical behaviour"
 
-.PHONY: gen gen2 mig check missing test
+.PHONY: gen gen2 mig check missing exports test
