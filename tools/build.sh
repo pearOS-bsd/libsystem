@@ -65,7 +65,7 @@ awk '/__DARWIN_NON_CANCELABLE=0/ { print }' $B/allflags | awk '!seen[$1]++' | wh
 	$CC $CFL $LCF $x -c $s -o $B/cvar/nc_${f%.c}.o 2>$B/cvar/nc_${f%.c}.err && rm $B/cvar/nc_${f%.c}.err
 done
 s=$LC/gen/nanosleep.c
-$CC $CFL $LCF -U__DARWIN_NON_CANCELABLE -D__DARWIN_NON_CANCELABLE=0 -DLIBC_ALIAS_NANOSLEEP -c $s -o $B/cvar/nc_nanosleep.o 2>$B/cvar/nc_nanosleep.err && rm $B/cvar/nc_nanosleep.err
+$CC $CFL $LCF -U__DARWIN_NON_CANCELABLE -D__DARWIN_NON_CANCELABLE=0 -DVARIANT_CANCELABLE -DBUILDING_VARIANT -DLIBC_ALIAS_NANOSLEEP -c $s -o $B/cvar/nc_nanosleep.o 2>$B/cvar/nc_nanosleep.err && rm $B/cvar/nc_nanosleep.err
 for f in fopen fdopen; do
 	s=$(find $LC/stdio -name $f.c | head -1)
 	$CC $CFL $LCF -DLIBC_ALIAS_$(echo $f | tr a-z A-Z) -D_DARWIN_UNLIMITED_STREAMS -c $s -o $B/cvar/ext_$f.o 2>$B/cvar/ext_$f.err && rm $B/cvar/ext_$f.err
