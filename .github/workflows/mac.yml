@@ -18,3 +18,16 @@ jobs:
         run: sh src/libiconv/build.sh "$RUNNER_TEMP/out"
       - name: differential test
         run: sh src/libiconv/test/run.sh "$RUNNER_TEMP/out"
+  libresolv:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15-intel, macos-26-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: build libresolv
+        run: sh src/libresolv/build.sh "$RUNNER_TEMP/out"
+      - name: differential test
+        run: sh src/libresolv/test/run.sh "$RUNNER_TEMP/out"
