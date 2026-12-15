@@ -6,7 +6,7 @@
 set -e
 S=$(cd "$(dirname "$0")" && pwd); R=$(cd "$S/../.." && pwd); OUT=${1:?usage: $0 OUT}; mkdir -p "$OUT/usr/lib/system"; OUT=$(cd "$OUT" && pwd)
 L=$OUT/usr/lib/system/libsystem_blocks.dylib
-cc -Os -fblocks -w -I"$S" -I"$S/include" -dynamiclib -install_name /usr/lib/system/libsystem_blocks.dylib -compatibility_version 1 -current_version 96 \
+cc -Os -fblocks -w -I"$S" -I"$S/include" -dynamiclib -install_name /usr/lib/system/libsystem_blocks.dylib -compatibility_version 1 -current_version 96 -Wl,-ignore_auto_link \
 	-o "$L" "$S/runtime.c" "$S/data.c"
 nm -gUj "$L" | sort > "$OUT/have"
 missing=$(sort "$R/exports/libsystem_blocks.exp" | comm -23 - "$OUT/have" | tr '\n' ' ')
