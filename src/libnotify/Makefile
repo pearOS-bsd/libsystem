@@ -49,7 +49,14 @@ $(OUT)/notify_compat: test/notify_compat.c | $(OUT)
 $(OUT):
 	mkdir -p $(OUT)
 
-test: check $(OUT)/libnotify_pear.dylib $(OUT)/notify_compat
+$(OUT)/resolve: test/resolve.c | $(OUT)
+	$(CC) -O0 -arch $(ARCH) -o $@ test/resolve.c
+
+# which undefined symbols of our dylib the running system cannot supply (flat lookup would fail at dlopen)
+missing: $(OUT)/libnotify_pear.dylib $(OUT)/resolve
+	nm -u $(OUT)/libnotify_pear.dylib | awk '{print $$NF}' | sed 's/^_//' | $(OUT)/resolve
+
+test: check $(OUT)/libnotify_pear.dylib $(OUT)/notify_compat missing
 	cd $(OUT) && ./notify_compat system > system.txt 2> system.err; echo "system rc=$$?"
 	cd $(OUT) && ./notify_compat pear > pear.txt 2> pear.err; echo "pear rc=$$?"
 	cd $(OUT) && ./notify_compat pear cross > cross.txt 2> cross.err; echo "cross rc=$$?"
@@ -60,4 +67,4 @@ test: check $(OUT)/libnotify_pear.dylib $(OUT)/notify_compat
 	@sed -n '/== cross/,$$p' $(OUT)/cross.txt
 	diff -u $(OUT)/system.cmp $(OUT)/pear.cmp && echo "libnotify: identical behaviour"
 
-.PHONY: gen gen2 mig check test
+.PHONY: gen gen2 mig check missing test
