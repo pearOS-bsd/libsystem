@@ -11,7 +11,7 @@ R=$(cd "$(dirname "$0")/.." && pwd); D=$(cd "$1" && pwd) || exit 1; W=$2; OUT=$3
 B=$W/libsystem-obj; S=$B/split; [ -d $S/libSystem.B ] || { echo "no finished build in $W"; exit 1; }
 $CC $CFL -I$Y/wrappers -I$LC/darwin -I$X/libsyscall/os -c $R/src/libsystem/init.c -o $S/libSystem.B/init.o || exit 1
 SYS=$OUT/usr/lib/system; RE=""
-for l in libsystem_kernel libsystem_platform libsystem_pthread libsystem_malloc libsystem_c libsystem_blocks libsystem_info libdyld $EXTRA; do
+for l in libsystem_kernel libsystem_platform libsystem_pthread libsystem_malloc libsystem_c libsystem_blocks libsystem_info libsystem_m libdyld $EXTRA; do
 	[ -f $SYS/$l.dylib ] || { echo "missing $SYS/$l.dylib"; exit 1; }
 	RE="$RE -reexport_library $SYS/$l.dylib"
 done

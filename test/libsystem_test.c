@@ -16,6 +16,8 @@
 #include <glob.h>
 #include <spawn.h>
 #include <math.h>
+#include <signal.h>
+#include <sys/time.h>
 /* the header tree of the build has no <spawn.h> with the functions */
 extern int posix_spawn(pid_t *, const char *, const void *, const void *, char *const [], char *const []);
 #include <uuid/uuid.h>
@@ -36,6 +38,9 @@ static int cmp(const void *a, const void *b) { return *(const int *)a - *(const 
 
 /* the library that holds a function, by the name Apple's split layout gives it */
 static int from(const void *f, const char *lib) { Dl_info d; return dladdr(f, &d) && strstr(d.dli_fname, lib); }
+
+static void on_alrm(int sig) { (void)sig; }
+static int cmp_int(const void *a, const void *b) { return *(const int *)a - *(const int *)b; }
 
 int main(int argc, char **argv)
 {
@@ -91,11 +96,11 @@ int main(int argc, char **argv)
 	DIR *d = opendir("/usr/lib/system"); struct dirent *de; int libs = 0;
 	while (d && (de = readdir(d))) libs += strstr(de->d_name, ".dylib") != NULL;
 	if (d) closedir(d);
-	CHECK("opendir/readdir$INODE64", libs == 9);
+	CHECK("opendir/readdir$INODE64", libs >= 9);
 	regex_t re; regmatch_t rm[2];
 	CHECK("regcomp/regexec", regcomp(&re, "pe(a+)r", REG_EXTENDED) == 0 && regexec(&re, "a peaar", 2, rm, 0) == 0 && rm[1].rm_eo - rm[1].rm_so == 2);
 	glob_t gl;
-	CHECK("glob", glob("/usr/lib/system/libsystem_[cm]*.dylib", 0, NULL, &gl) == 0 && gl.gl_pathc == 3);
+	CHECK("glob", glob("/usr/lib/system/libsystem_[cm]*.dylib", 0, NULL, &gl) == 0 && gl.gl_pathc >= 3);
 	uuid_t u; uuid_string_t us, us2; uuid_generate(u); uuid_unparse(u, us);
 	CHECK("uuid", uuid_parse(us, u) == 0 && (uuid_unparse(u, us2), !strcmp(us, us2)));
 	struct in_addr ia;
@@ -106,6 +111,24 @@ int main(int argc, char **argv)
 	struct timespec t0, t1; clock_gettime(CLOCK_MONOTONIC, &t0);
 	CHECK("sleep", sleep(1) == 0 && (clock_gettime(CLOCK_MONOTONIC, &t1), (t1.tv_sec - t0.tv_sec) * 1000 + (t1.tv_nsec - t0.tv_nsec) / 1000000 >= 990));
 	struct timespec rq = { 0, 50000000 }, rm2; CHECK("nanosleep", nanosleep(&rq, &rm2) == 0);
+	/* nanosleep() interrupted by a signal returns the time left (clock_get_time of the clock service) */
+	{
+		struct itimerval it = { { 0, 0 }, { 0, 100000 } }; struct timespec rq3 = { 2, 0 }, rm3 = { 0, 0 };
+		signal(SIGALRM, on_alrm); setitimer(ITIMER_REAL, &it, NULL);
+		int r3 = nanosleep(&rq3, &rm3);
+		CHECK("nanosleep interrupted: EINTR and the time left", r3 == -1 && errno == EINTR && rm3.tv_sec == 1 && rm3.tv_nsec > 700000000);
+	}
+	/* the objects that need libdispatch, libxpc or libnotify exist only when tools/split.py ran with PEAR_EXTERNAL=1 and the root has those libraries */
+	if (dlsym(RTLD_DEFAULT, "psort") && dlsym(RTLD_DEFAULT, "dispatch_group_create")) {
+		int a[2000]; for (int i = 0; i < 2000; i++) a[i] = (i * 7919) % 2003;
+		void (*ps)(void *, size_t, size_t, int (*)(const void *, const void *)) = dlsym(RTLD_DEFAULT, "psort");
+		ps(a, 2000, sizeof a[0], cmp_int);
+		int ok = 1; for (int i = 1; i < 2000; i++) ok &= a[i - 1] <= a[i];
+		CHECK("psort (libsystem_c with libdispatch)", ok);
+		void *(*fi)(void) = dlsym(RTLD_DEFAULT, "filesec_init"); void (*ff)(void *) = dlsym(RTLD_DEFAULT, "filesec_free");
+		CHECK("filesec_init/free", fi && ff && ({ void *fs = fi(); fs ? (ff(fs), 1) : 0; }));
+		CHECK("libsystem_info NIS: yp_get_default_domain exists", dlsym(RTLD_DEFAULT, "yp_get_default_domain") != NULL);
+	}
 	/* libsystem_m: Apple's Libm, built from source */
 	volatile double two = 2.0, half = 0.5, e25 = 2.5;
 	CHECK("split: sin from libsystem_m", from((void *)sin, "libsystem_m"));

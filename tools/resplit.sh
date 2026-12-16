@@ -18,7 +18,7 @@ PI="-I$R/src/libsystem/include"; DD="-DDYLD_EXCLAVEKIT_UNAVAILABLE= -DDYLD_DRIVE
 COMMON="$PI $DD -I$W/Libsystem -I$Y/wrappers/spawn -DPTHREAD_DESTRUCTOR_ITERATIONS=4 --target=x86_64-apple-macosx14.0 -nostdinc -isystem $C/avail -isystem $C -isystem $RES -isystem $I -DXNU_PLATFORM_MacOSX -D_DONT_USE_CTYPE_INLINE_ -D_FORTIFY_SOURCE=0 -DLONG_BIT=64 -Os -fno-stack-protector -fno-unwind-tables -w -Wno-int-conversion -Wno-implicit-function-declaration -Wno-implicit-int -Wno-incompatible-pointer-types -Wno-incompatible-function-pointer-types"
 CFL="$COMMON -std=gnu11 -include $C/dyld_prelude.h"
 for l in kernel platform c malloc info; do
-	$CC $CFL -DPEAR_$(echo $l | tr a-z A-Z) -c $R/src/libsystem/stubs.c -o $S/libsystem_$l/pear_stubs.o || exit 1
+	$CC $CFL -DPEAR_$(echo $l | tr a-z A-Z) ${PEAR_EXTERNAL:+-DPEAR_EXTERNAL} -c $R/src/libsystem/stubs.c -o $S/libsystem_$l/pear_stubs.o || exit 1
 done
 cp $B/init.o $S/libSystem.B/
 cp $W/dyld-obj/pear_digest.o $W/dyld-obj/pear_sha1.o $W/dyld-obj/pear_sha256c.o $W/dyld-obj/pear_sha512c.o $S/libsystem_malloc/

@@ -57,7 +57,7 @@ lib pthread "-I$T/src -D_os_xbs_chrooted=0 -DVARIANT_STATIC=1 -I$D/src/include/s
 
 # Libinfo: <membership.h> is needed by Libc (acl_translate), the sources are libsystem_info (below)
 [ -d $W/Libinfo ] || git clone -q --depth 1 https://github.com/apple-oss-distributions/Libinfo $W/Libinfo || exit 1
-LCF="-I$W/Libinfo/membership.subproj -idirafter $R/upstream/libresolv -I$LC/stdio -I$LC/stdio/FreeBSD -U_DONT_USE_CTYPE_INLINE_ -I$LC/gdtoa -I$LC/gdtoa/FreeBSD -ffreestanding -include stdatomic.h -D__LIBC__ -D__DARWIN_UNIX03=1 -D__DARWIN_64_BIT_INO_T=1 -D__DARWIN_NON_CANCELABLE=1 -D__DARWIN_VERS_1050=1 -I$LC/include/NetBSD -include $R/src/libsystem/include/pear_libc.h -I$B/inc -I$LC/gen -I$Y/wrappers/libproc -I$Y/wrappers -I$T/private/pthread -I$W/dyld/include -I$X/libkern -DLIBC_NO_LIBCRASHREPORTERCLIENT -DPRIVATE=1 -D_LIBC_NO_FEATURE_VERIFICATION -Ddd_fd=__dd_fd -Ddd_loc=__dd_loc -Ddd_size=__dd_size -Ddd_buf=__dd_buf -Ddd_len=__dd_len -Ddd_seek=__dd_seek -Ddd_flags=__dd_flags -Ddd_lock=__dd_lock -Ddd_td=__dd_td -I$FEAT -I$LC/include -I$LC -I$LC/fbsdcompat -include $LC/fbsdcompat/_fbsd_compat_.h -I$W/libdispatch/src/BlocksRuntime -I$LC/gen -I$LC/gen/FreeBSD -I$LC/stdlib/FreeBSD -I$LC/darwin -I$LC/locale -I$LC/locale/FreeBSD -I$LC/stdio/FreeBSD -I$P/private -I$T/private -I$M/private -I$M/include -I$LC/stdtime/FreeBSD -include mach/sync_policy.h"
+LCF="-I$W/Libinfo/membership.subproj -idirafter $W/Libinfo/gen.subproj -idirafter $R/upstream/libresolv -I$LC/stdio -I$LC/stdio/FreeBSD -U_DONT_USE_CTYPE_INLINE_ -I$LC/gdtoa -I$LC/gdtoa/FreeBSD -ffreestanding -include stdatomic.h -D__LIBC__ -D__DARWIN_UNIX03=1 -D__DARWIN_64_BIT_INO_T=1 -D__DARWIN_NON_CANCELABLE=1 -D__DARWIN_VERS_1050=1 -I$LC/include/NetBSD -include $R/src/libsystem/include/pear_libc.h -I$B/inc -I$LC/gen -I$Y/wrappers/libproc -I$Y/wrappers -I$T/private/pthread -I$W/dyld/include -I$X/libkern -DLIBC_NO_LIBCRASHREPORTERCLIENT -DPRIVATE=1 -D_LIBC_NO_FEATURE_VERIFICATION -Ddd_fd=__dd_fd -Ddd_loc=__dd_loc -Ddd_size=__dd_size -Ddd_buf=__dd_buf -Ddd_len=__dd_len -Ddd_seek=__dd_seek -Ddd_flags=__dd_flags -Ddd_lock=__dd_lock -Ddd_td=__dd_td -I$FEAT -I$LC/include -I$LC -I$LC/fbsdcompat -include $LC/fbsdcompat/_fbsd_compat_.h -I$W/libdispatch/src/BlocksRuntime -I$LC/gen -I$LC/gen/FreeBSD -I$LC/stdlib/FreeBSD -I$LC/darwin -I$LC/locale -I$LC/locale/FreeBSD -I$LC/stdio/FreeBSD -I$P/private -I$T/private -I$M/private -I$M/include -I$LC/stdtime/FreeBSD -include mach/sync_policy.h"
 lib c "$LCF" $(find $LC/gen $LC/stdio $LC/stdlib $LC/string $LC/locale $LC/stdtime $LC/sys $LC/darwin $LC/secure $LC/compat-43 $LC/util $LC/db $LC/regex $LC/posix1e $LC/gmon $LC/inet $LC/net $LC/nls $LC/x86_64 $LC/uuid $LC/os $LC/gdtoa -name '*.c' -o -name '*.s' | grep -v -e /arm -e /i386 -e tests -e forceLibc -e /exclave -e /gdtoa/_ldbl_util.c -e /gen/FreeBSD/timezone.c) $LC/emulated/statvfs.c	#(statvfs/fstatvfs) # (_ldbl_util.c is the PowerPC long double, timezone() the function is not in 64-bit Libc)
 
 # the same file again, as Apple's variant targets build it: the cancellable entry points (the base build is $NOCANCEL) and $DARWIN_EXTSN streams
@@ -118,6 +118,9 @@ I_=$W/Libinfo
 mkdir -p $B/inc/dispatch; cp $W/libdispatch/private/*.h $B/inc/dispatch/
 # Apple installs the headers of rpc.subproj as <rpc/...> and those of nis.subproj as <rpcsvc/...>; res_query.c is left out (it asks mDNSResponder through <dns_sd.h>)
 mkdir -p $B/inc/rpc $B/inc/rpcsvc; cp $I_/rpc.subproj/*.h $B/inc/rpc/; cp $I_/nis.subproj/*.h $B/inc/rpcsvc/; cp $I_/nis.subproj/yp_prot.h $B/inc/rpcsvc/yp.h
+# <rpcsvc/yp.h> and <rpcsvc/yppasswd.h> of Apple's SDK are what rpcgen makes of the YP protocol (yp.x, Sun RPC): the files of nis.subproj need that form, the build
+# host's headers are the same (read here at build time, nothing is copied into the repository); without them those NIS objects are left out
+for h in yp.h yppasswd.h; do [ -f /usr/include/rpcsvc/$h ] && cp /usr/include/rpcsvc/$h $B/inc/rpcsvc/$h; done
 lib info "-I$I_/Libinfo -I$I_/lookup.subproj -I$I_/gen.subproj -I$I_/membership.subproj -I$I_/rpc.subproj -I$I_/nis.subproj -I$I_/dns.subproj -I$I_/util.subproj -I$W/libdispatch/private -I$W/libdispatch -idirafter $R/upstream/libresolv -idirafter $LC/include -I$B/inc -DDS_AVAILABLE -I$LC -I$Y/wrappers -I$Y/wrappers/libproc -ffreestanding -include stdatomic.h" $I_/Libinfo/*.c $I_/lookup.subproj/*.c $I_/gen.subproj/*.c $I_/membership.subproj/*.c $I_/rpc.subproj/*.c $I_/nis.subproj/*.c $(ls $I_/dns.subproj/*.c | grep -v res_query) $I_/util.subproj/*.c
 
 # the Blocks runtime (src/libclosure)
@@ -154,7 +157,7 @@ for f in $S/libsystem_kernel/xnu_libsyscall_custom_*.s.o; do [ -f $S/libsystem_k
 rm -f $S/libsystem_platform/*_string_generic_f[fl]*.c.o $S/libsystem_platform/*_os_alloc_once.c.o $S/libsystem_malloc/libmalloc_src_malloc_type_stubs.c.o
 cp $B/platform_init.o $B/platform_f[fl]*.o $B/platform_alloc_once.o $S/libsystem_platform/
 for l in kernel platform c malloc info; do
-	$CC $CFL -DPEAR_$(echo $l | tr a-z A-Z) -c $R/src/libsystem/stubs.c -o $S/libsystem_$l/pear_stubs.o || exit 1
+	$CC $CFL -DPEAR_$(echo $l | tr a-z A-Z) ${PEAR_EXTERNAL:+-DPEAR_EXTERNAL} -c $R/src/libsystem/stubs.c -o $S/libsystem_$l/pear_stubs.o || exit 1
 done
 cp $B/init.o $S/libSystem.B/
 cp $W/dyld-obj/pear_digest.o $W/dyld-obj/pear_sha1.o $W/dyld-obj/pear_sha256c.o $W/dyld-obj/pear_sha512c.o $S/libsystem_malloc/

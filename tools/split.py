@@ -11,9 +11,17 @@ ld, nm, out, work, exports = sys.argv[1:6]
 dyldin = sys.argv[6:]		# libdyld.dylib is linked from these (its own parts, and libdsup.a on demand)
 S = os.path.join(work, 'split')
 LIBS = ['libsystem_kernel', 'libsystem_platform', 'libsystem_pthread', 'libsystem_malloc', 'libsystem_c', 'libsystem_blocks', 'libsystem_info', 'libsystem_m']
-# PEAR_EXTERNAL="_xpc_ _bootstrap_look_up2 ...": symbol prefixes that live in a library outside this set (libxpc, libdispatch) and that the root has: an object that needs
-# them is kept (the libraries are linked with -undefined dynamic_lookup).  Empty by default: a root without those libraries must not load an image that asks for them.
-EXTERNAL = tuple(os.environ.get('PEAR_EXTERNAL', '').split())
+# Symbols that live in libraries outside this set (Apple's libSystem.B re-exports libdispatch and libxpc; arc4random.c, which wants libcorecrypto's ccrng, stays out: src/libsystem/stubs.c has arc4random).  An object that
+# needs them is kept, and each library is linked with a *weak* two-level reference to the library that has them (a stub .tbd made from the names
+# used; LC_LOAD_WEAK_DYLIB): a root that lacks the library still loads (the call then finds a null address), a root that has it binds as Apple's.
+# Off unless PEAR_EXTERNAL=1: a root that has no libxpc must not run code that calls into it (a weak import is a null address), so by default an
+# object that needs one of them is left out.
+EXTERNAL_LIBS = [('/usr/lib/system/libdispatch.dylib', ('_dispatch_', '_os_release', '_os_retain')),
+                 ('/usr/lib/system/libxpc.dylib', ('_xpc_', '__xpc_', '_bootstrap_')),
+                 ('/usr/lib/system/libsystem_notify.dylib', ('_notify_',))]
+if os.environ.get('PEAR_EXTERNAL') != '1':
+    EXTERNAL_LIBS = []
+EXTERNAL = tuple(p for _, ps in EXTERNAL_LIBS for p in ps)
 LINKER = ('___dso_handle', 'dyld_stub_binder', '__mh_dylib_header')
 
 def symbols(path):
@@ -102,10 +110,24 @@ for l in LIBS:
 def path(l):
     return os.path.join(out, 'usr/lib/system', l + '.dylib')
 
+def weak_libs(l):
+    """stub .tbd files for the external libraries that objs[l] reference; returns the linker options"""
+    used = set().union(*[u for _, u in objs[l].values()]) - defined[l] if objs[l] else set()
+    opts = []
+    for inst, prefixes in EXTERNAL_LIBS:
+        names = sorted(x for x in used if x.startswith(prefixes) and not any(x in defined[m] for m in LIBS))
+        if not names:
+            continue
+        t = os.path.join(S, 'ext', l, os.path.basename(inst).replace('.dylib', '.tbd'))
+        os.makedirs(os.path.dirname(t), exist_ok=True)
+        open(t, 'w').write("--- !tapi-tbd\ntbd-version: 4\ntargets: [ x86_64-macos ]\ninstall-name: '%s'\nexports:\n  - targets: [ x86_64-macos ]\n    symbols: [ %s ]\n...\n" % (inst, ', '.join(names)))
+        opts += ['-weak_library', t]
+    return opts
+
 def link(l, siblings, final):
     cmd = [ld, '-arch', 'x86_64', '-platform_version', 'macos', '14.0', '14.0', '-dylib', '--error-limit=0',
            '-install_name', '/usr/lib/system/%s.dylib' % l, '-compatibility_version', '1', '-o', path(l),
-           '-exported_symbols_list', os.path.join(S, l + '.list'), '-undefined', 'dynamic_lookup'] + [x for o, a in alias[l] for x in ('-alias', o, a)] + sorted(objs[l]) + siblings
+           '-exported_symbols_list', os.path.join(S, l + '.list'), '-undefined', 'dynamic_lookup'] + [x for o, a in alias[l] for x in ('-alias', o, a)] + sorted(objs[l]) + siblings + (weak_libs(l) if final else [])
     p = subprocess.run(cmd, capture_output=True, text=True)
     if p.returncode:
         sys.exit('link %s failed:\n%s' % (l, p.stderr[-3000:]))

@@ -126,14 +126,17 @@ int os_variant_allows_internal_security_policies(const char *subsystem) { (void)
 __attribute__((weak)) void *si_module_static_ds(void) { return 0; }
 __attribute__((weak)) void *si_module_static_muser(void) { return 0; }
 __attribute__((weak)) void *si_module_static_darwin_directory(void) { return 0; }
-/* notifyd's client and asl are not there: no change notifications (the files are read again), no log */
+/* notifyd's client and asl are not there: no change notifications (the files are read again), no log.  With PEAR_EXTERNAL (tools/split.py) the real libsystem_notify and libdispatch are there and these stand-ins would hide them (flat lookup) */
+#ifndef PEAR_EXTERNAL
 uint32_t notify_register_check(const char *n, int *t) { (void)n; if (t) *t = -1; return 1000000; }
 uint32_t notify_check(int t, int *c) { (void)t; if (c) *c = 1; return 1000000; }
 uint32_t notify_peek(int t, uint32_t *v) { (void)t; if (v) *v = 0; return 1000000; }
+#endif
 void *asl_new(unsigned t) { (void)t; return 0; }
 int asl_set(void *m, const char *k, const char *v) { (void)m; (void)k; (void)v; return 0; }
 void asl_free(void *m) { (void)m; }
 int asl_log(void *c, void *m, int l, const char *f, ...) { (void)c; (void)m; (void)l; (void)f; return 0; }
+#ifndef PEAR_EXTERNAL
 /* dispatch_once is libdispatch's: the same contract (a predicate that is ~0 when done), by spinning; not exported as Apple's */
 void dispatch_once_f(long *p, void *ctx, void (*fn)(void *))
 {
@@ -152,4 +155,5 @@ void *dispatch_queue_create(const char *label, void *attr) { (void)label; (void)
 void *dispatch_queue_attr_make_with_qos_class(void *a, unsigned c, int p) { (void)a; (void)c; (void)p; return 0; }
 void dispatch_release(void *o) { (void)o; }
 void dispatch_async(void *queue, void *block) { (void)queue; pear_call(block); }
+#endif
 #endif
