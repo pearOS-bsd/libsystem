@@ -68,7 +68,7 @@ run_ours "$OUT/malloc_test" > "$OUT/ours.txt" || { echo "ours crashed after $(wc
 	# where: first the probe that tells whether dyld interposes at all on this runner (the documented DYLD_INTERPOSE form), then a backtrace
 	printf '#include <unistd.h>\n#include <stdio.h>\nstatic pid_t my(void){return 4242;}\n__attribute__((used,section("__DATA,__interpose"))) static struct{void*a;void*b;} t[]={{(void*)my,(void*)getpid}};\n' > "$W/probe.c"
 	printf '#include <unistd.h>\n#include <stdio.h>\nint main(){printf("getpid %%d\\n",(int)getpid());return 0;}\n' > "$W/probe_main.c"
-	cc -w -arch x86_64 -dynamiclib -o "$OUT/probe.dylib" "$W/probe.c" && cc -w -arch x86_64 -o "$OUT/probe_main" "$W/probe_main.c" && DYLD_INSERT_LIBRARIES="$OUT/probe.dylib" "$OUT/probe_main"
+	cc -w -arch x86_64 -dynamiclib -o "$OUT/probe.dylib" "$W/probe.c" && cc -w -arch x86_64 -o "$OUT/probe_main" "$W/probe_main.c" && { DYLD_INSERT_LIBRARIES="$OUT/probe.dylib" "$OUT/probe_main" 2>&1 || echo "probe exit $?"; DYLD_INSERT_LIBRARIES="$OUT/probe.dylib" lldb -b -o run -o bt -- "$OUT/probe_main" 2>&1 | grep -v "^$" | head -15; }
 	lldb -b -o run -o bt -o "register read" -- "$OUT/malloc_test_ours" 2>&1 | grep -v '^$' | head -40
 	exit 1; }
 cat "$OUT/ours.txt" | head -60
