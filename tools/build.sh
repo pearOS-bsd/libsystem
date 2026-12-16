@@ -110,7 +110,9 @@ lib malloc "-I$B/inc -include $R/src/libsystem/include/pear_libc.h -DPRIVATE=1 -
 # libsystem_info: Libinfo (the user, group, host and service databases)
 I_=$W/Libinfo
 mkdir -p $B/inc/dispatch; cp $W/libdispatch/private/*.h $B/inc/dispatch/
-lib info "-I$I_/Libinfo -I$I_/lookup.subproj -I$I_/gen.subproj -I$I_/membership.subproj -I$I_/rpc.subproj -I$W/libdispatch/private -I$W/libdispatch -idirafter $R/upstream/libresolv -idirafter $LC/include -I$B/inc -DDS_AVAILABLE -I$LC -I$Y/wrappers -I$Y/wrappers/libproc -ffreestanding -include stdatomic.h" $I_/Libinfo/*.c $I_/lookup.subproj/*.c $I_/gen.subproj/*.c $I_/membership.subproj/*.c
+# Apple installs the headers of rpc.subproj as <rpc/...> and those of nis.subproj as <rpcsvc/...>; res_query.c is left out (it asks mDNSResponder through <dns_sd.h>)
+mkdir -p $B/inc/rpc $B/inc/rpcsvc; cp $I_/rpc.subproj/*.h $B/inc/rpc/; cp $I_/nis.subproj/*.h $B/inc/rpcsvc/; cp $I_/nis.subproj/yp_prot.h $B/inc/rpcsvc/yp.h
+lib info "-I$I_/Libinfo -I$I_/lookup.subproj -I$I_/gen.subproj -I$I_/membership.subproj -I$I_/rpc.subproj -I$I_/nis.subproj -I$I_/dns.subproj -I$I_/util.subproj -I$W/libdispatch/private -I$W/libdispatch -idirafter $R/upstream/libresolv -idirafter $LC/include -I$B/inc -DDS_AVAILABLE -I$LC -I$Y/wrappers -I$Y/wrappers/libproc -ffreestanding -include stdatomic.h" $I_/Libinfo/*.c $I_/lookup.subproj/*.c $I_/gen.subproj/*.c $I_/membership.subproj/*.c $I_/rpc.subproj/*.c $I_/nis.subproj/*.c $(ls $I_/dns.subproj/*.c | grep -v res_query) $I_/util.subproj/*.c
 
 # the Blocks runtime (src/libclosure)
 lib blocks "-fblocks -I$R/src/libclosure -I$R/src/libclosure/include" $R/src/libclosure/*.c $R/src/libclosure/*.cpp

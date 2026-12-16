@@ -11,13 +11,14 @@ S=$(cd "$(dirname "$0")" && pwd); R=$(cd "$S/../.." && pwd); OUT=${1:?usage: $0 
 [ -d "$W/libdispatch" ] || git clone -q --depth 1 https://github.com/apple-oss-distributions/libdispatch "$W/libdispatch"
 mkdir -p "$W/inc/dispatch" "$W/inc/net" "$W/inc/os"; cp "$W"/libdispatch/private/*.h "$W/inc/dispatch/"
 [ -f "$W/inc/net/netsrc.h" ] || curl -fsSL -o "$W/inc/net/netsrc.h" https://raw.githubusercontent.com/apple-oss-distributions/xnu/main/bsd/net/netsrc.h
+[ -f "$W/inc/net/net_api_stats.h" ] || curl -fsSL -o "$W/inc/net/net_api_stats.h" https://raw.githubusercontent.com/apple-oss-distributions/xnu/main/bsd/net/net_api_stats.h
 [ -f "$W/inc/net/ntstat.h" ] || curl -fsSL -o "$W/inc/net/ntstat.h" https://raw.githubusercontent.com/apple-oss-distributions/xnu/main/bsd/net/ntstat.h
 [ -f "$W/inc/os/variant_private.h" ] || curl -fsSL -o "$W/inc/os/variant_private.h" https://raw.githubusercontent.com/apple-oss-distributions/Libc/main/os/variant_private.h
 I=$W/Libinfo; L=$OUT/usr/lib/system/libsystem_info.dylib
-FL="-arch x86_64 -O2 -w -DDS_AVAILABLE -include $S/compat.h -I$R/src/libsystem/include -I$W/inc -I$I/Libinfo -I$I/lookup.subproj -I$I/gen.subproj -I$I/membership.subproj -I$I/rpc.subproj -idirafter $W/dyld/include"
+FL="-arch x86_64 -O2 -w -DDS_AVAILABLE -include $S/compat.h -I$R/src/libsystem/include -I$W/inc -I$I/Libinfo -I$I/lookup.subproj -I$I/gen.subproj -I$I/membership.subproj -I$I/rpc.subproj -I$I/nis.subproj -I$I/dns.subproj -I$I/util.subproj -idirafter $W/dyld/include"
 : > "$W/failed.txt"
 # (the mDNS module needs libsystem_dnssd's headers and mDNSResponder: not built, a stub says there is no such module)
-for f in $I/Libinfo/*.c $I/lookup.subproj/*.c $I/gen.subproj/*.c $I/membership.subproj/*.c; do
+for f in $I/Libinfo/*.c $I/lookup.subproj/*.c $I/gen.subproj/*.c $I/membership.subproj/*.c $I/rpc.subproj/*.c $I/nis.subproj/*.c $I/dns.subproj/*.c $I/util.subproj/*.c; do
 	case $f in *mdns_module.c) continue ;; esac
 	X=; case $f in */ip6opt.c|*/rthdr.c) X=-D__APPLE_USE_RFC_2292 ;; esac
 	cc $FL $X -c "$f" -o "$W/obj/$(basename "$f").o" 2> "$W/obj/$(basename "$f").err" || { echo "$f" >> "$W/failed.txt"; grep -m3 error: "$W/obj/$(basename "$f").err"; }
