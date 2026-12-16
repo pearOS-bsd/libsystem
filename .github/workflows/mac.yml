@@ -74,3 +74,17 @@ jobs:
       - uses: actions/checkout@v4
       - name: our libsystem_malloc in place of Apple's, same program, answers compared
         run: sh src/libmalloc/mac.sh "$RUNNER_TEMP/out"
+  simdprobe:
+    # reads Apple's _simd_orient/incircle/insphere by calling them (results and lldb disassembly), to write ours from the observed behaviour
+    continue-on-error: true
+    runs-on: macos-26-intel
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: probe
+        run: sh src/libm/probe-simd.sh "$RUNNER_TEMP/out"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: simd-probe
+          path: ${{ runner.temp }}/out/*.txt
