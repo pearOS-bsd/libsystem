@@ -99,6 +99,10 @@ const void *pear_no_introspection(void) { return 0; }
 /* Libinfo's mDNS module needs libsystem_dnssd and mDNSResponder (not ours yet): no such module, Libinfo's search module goes on to the other modules.
  * The ds, muser and darwin_directory modules (opendirectoryd over the XPC pipe) are built; they need libxpc, see tools/split.py */
 void *si_module_static_mdns(void) { return 0; }
+/* weak: if a root has no libxpc (tools/split.py leaves those modules out unless PEAR_EXTERNAL is set), Libinfo still links and goes on to the files */
+__attribute__((weak)) void *si_module_static_ds(void) { return 0; }
+__attribute__((weak)) void *si_module_static_muser(void) { return 0; }
+__attribute__((weak)) void *si_module_static_darwin_directory(void) { return 0; }
 /* notifyd's client and asl are not there: no change notifications (the files are read again), no log */
 uint32_t notify_register_check(const char *n, int *t) { (void)n; if (t) *t = -1; return 1000000; }
 uint32_t notify_check(int t, int *c) { (void)t; if (c) *c = 1; return 1000000; }
