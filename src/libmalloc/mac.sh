@@ -58,8 +58,8 @@ if run_ours "$OUT/malloc_test" who | tee "$OUT/who-ours.txt" | grep -q "malloc f
 	echo "note: dyld did not take the interpose table (DYLD_PRINT_INTERPOSING shows $(DYLD_PRINT_INTERPOSING=1 DYLD_INSERT_LIBRARIES="$PL" "$OUT/malloc_test" who 2>&1 | grep -ci interpos) lines); the test program is linked against ours instead"
 	# two-level namespace: ours listed before libSystem, so the program's malloc, free ... bind to our dylib
 	cc -arch x86_64 -w -O0 -o "$OUT/malloc_test_ours" "$R/test/malloc_test.c" "$LP"
-	run_ours() { "$OUT/malloc_test_ours" "$@"; }
-	MODE=linked; run_ours who | tee "$OUT/who-ours.txt"
+	run_ours() { shift; "$OUT/malloc_test_ours" "$@"; }
+	MODE=linked; run_ours x who | tee "$OUT/who-ours.txt"
 	grep -q "malloc from $LP" "$OUT/who-ours.txt" || { echo "FAIL: our malloc is not the one the program calls"; exit 1; }
 fi
 echo "mode: $MODE"
