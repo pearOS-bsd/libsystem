@@ -1,0 +1,21 @@
+name: compat (macOS)
+on: [push, pull_request, workflow_dispatch]
+jobs:
+  copyfile-removefile:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build upstream copyfile and removefile, run the same program against the system's and ours, diff
+        run: make -C src/copyfile-removefile test
+      - name: "DYLD_INSERT_LIBRARIES, ours in place of the system copy in a real process"
+        run: make -C src/copyfile-removefile interpose-test
+      - name: Export tables (system vs ours)
+        if: always()
+        run: make -C src/copyfile-removefile exports
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: compat-transcripts
+          path: |
+            src/copyfile-removefile/out/*.txt
+            src/copyfile-removefile/out/*.exp

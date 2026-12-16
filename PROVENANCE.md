@@ -15,3 +15,13 @@ Everything under `upstream/` is unmodified source of other open projects, copied
 | folder | origin | licence | what we changed |
 |---|---|---|---|
 | `src/libclosure` | apple/swift-corelibs-libdispatch `src/BlocksRuntime` (copy in `../libdispatch/upstream/swift-corelibs-libdispatch`) | Apache-2.0 with Runtime Library Exception (in the file headers) | nothing in the sources; own Makefile and test (see `src/libclosure/CHANGES`) |
+
+## Added 2026-12-15 (system-daemons slice)
+| folder | origin | commit | licence | files |
+|---|---|---|---|---|
+| `upstream/copyfile` | apple-oss-distributions/copyfile | `9f91eb6` | APSL 2.0 (APPLE_LICENSE kept) | copyfile(3), fcopyfile, xattr_flags, copyfile_test |
+| `upstream/removefile` | apple-oss-distributions/removefile | `ff74f69` | APSL 2.0 (LICENSE kept) | removefile(3), checkint, test |
+| `upstream/Libnotify` | apple-oss-distributions/Libnotify | `715d461` | APSL 2.0 | notify(3) client library, notifyd (Apple's), notifyutil, MIG defs; pristine, not built yet |
+| `upstream/syslog` | apple-oss-distributions/syslog | `69d8586` | APSL 2.0 | libsystem_asl, syslogd, aslmanager, newsyslog, util; pristine, not built yet |
+
+Pristine copies (Xcode projects kept, files over 1 MB and `*.plist` left out).  `src/copyfile-removefile` builds copyfile and removefile from these unmodified files as private-path dylibs on macOS and diffs their behaviour with the system's.
