@@ -28,12 +28,13 @@ cc -arch x86_64 -w -O0 -o "$OUT/malloc_test" "$R/test/malloc_test.c"
 "$OUT/malloc_test" who | tee "$OUT/who-apple.txt"
 # dyld keeps Apple's image for the install name, so ours goes in by interposing: same objects, entry points aliased as pear_*, a table that maps Apple's names to them
 PL=$OUT/pear/interpose.dylib; LP=$OUT/pear/libpearmalloc.dylib; mkdir -p "$OUT/pear"; AL=""; for n in malloc free calloc realloc valloc posix_memalign aligned_alloc malloc_size malloc_good_size malloc_default_zone malloc_zone_malloc malloc_zone_calloc malloc_zone_free malloc_zone_realloc malloc_zone_valloc malloc_zone_memalign malloc_zone_from_ptr malloc_create_zone; do AL="$AL -Wl,-alias,_$n,_pear_$n"; done
-cc -arch x86_64 -dynamiclib -install_name "$OUT/pear/libpearmalloc.dylib" -Wl,-undefined,dynamic_lookup $AL -o "$OUT/pear/libpearmalloc.dylib" "$W"/obj/*.o
+cc -arch x86_64 -w -c -o "$W/pear_init.o" "$S/pear_init.c"
+cc -arch x86_64 -dynamiclib -install_name "$OUT/pear/libpearmalloc.dylib" -Wl,-undefined,dynamic_lookup $AL -o "$OUT/pear/libpearmalloc.dylib" "$W"/obj/*.o "$W/pear_init.o"
 codesign -f -s - "$OUT/pear/libpearmalloc.dylib"
 # the table lives in a second image: in the first, _malloc would resolve to our own definition and replacee and replacement would be the same address
 # link against a copy that exports only the pear_* names (same install name), so Apple's names bind to libSystem and not to ours
 mkdir -p "$OUT/pear/link"; for n in malloc free calloc realloc valloc posix_memalign aligned_alloc malloc_size malloc_good_size malloc_default_zone malloc_zone_malloc malloc_zone_calloc malloc_zone_free malloc_zone_realloc malloc_zone_valloc malloc_zone_memalign malloc_zone_from_ptr malloc_create_zone; do echo "_pear_$n"; done > "$OUT/pear/link/exp.txt"
-cc -arch x86_64 -dynamiclib -install_name "$LP" -Wl,-undefined,dynamic_lookup $AL -Wl,-exported_symbols_list,"$OUT/pear/link/exp.txt" -o "$OUT/pear/link/libpearmalloc.dylib" "$W"/obj/*.o
+cc -arch x86_64 -dynamiclib -install_name "$LP" -Wl,-undefined,dynamic_lookup $AL -Wl,-exported_symbols_list,"$OUT/pear/link/exp.txt" -o "$OUT/pear/link/libpearmalloc.dylib" "$W"/obj/*.o "$W/pear_init.o"
 cc -arch x86_64 -w -dynamiclib -install_name "$PL" -o "$PL" "$S/interpose.c" -lSystem "$OUT/pear/link/libpearmalloc.dylib"
 # the linker leaves the __interpose section type 0 and dyld only takes S_INTERPOSING (0x0d): set it in the section header
 python3 - "$PL" <<'PY'
