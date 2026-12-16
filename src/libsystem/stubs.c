@@ -130,6 +130,5 @@ void dispatch_once(long *p, void *block) { dispatch_once_f(p, block, pear_call);
 void *dispatch_queue_create(const char *label, void *attr) { (void)label; (void)attr; return 0; }
 void *dispatch_queue_attr_make_with_qos_class(void *a, unsigned c, int p) { (void)a; (void)c; (void)p; return 0; }
 void dispatch_release(void *o) { (void)o; }
-int h_errno;
 void dispatch_async(void *queue, void *block) { (void)queue; pear_call(block); }
 #endif
