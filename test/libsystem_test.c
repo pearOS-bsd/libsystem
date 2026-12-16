@@ -29,7 +29,6 @@ extern int posix_spawn(pid_t *, const char *, const void *, const void *, char *
 #include <sys/socket.h>
 #include <mach/mach.h>
 #include <mach/exc.h>
-#include <mach/mach_error.h>
 #include <mach/message.h>
 extern boolean_t exc_server(mach_msg_header_t *, mach_msg_header_t *);
 extern kern_return_t host_get_exception_ports(host_priv_t, exception_mask_t, exception_mask_t *, mach_msg_type_number_t *, mach_port_t *, exception_behavior_t *, thread_state_flavor_t *);
