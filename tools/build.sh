@@ -48,7 +48,8 @@ $CC $CFL -DVARIANT_NO_RESOLVERS=1 -I$B/inc -I$Y/wrappers -I$T/private -include m
 $CC $CFL -DVARIANT_NO_RESOLVERS=1 -I$B/inc -I$Y/wrappers $PF -c $P/src/os/alloc_once.c -o $B/platform_alloc_once.o || exit 1
 for f in $(cd $P/src/string/generic && ls ff*.c fl*.c | sed "s/\.c$//"); do $CC $CFL -DVARIANT_NO_RESOLVERS=1 $PF -c $P/src/string/generic/$f.c -o $B/platform_$f.o || exit 1; done
 YF="-I$Y/wrappers/string -I$G/include -I$Y/os -I$Y/wrappers/spawn -I$G/include/mach -DPRIVATE=1 -DLIBSYSCALL_INTERFACE=1 -I$G/sys -I$Y/mach -I$Y/wrappers -I$Y -I$Y/custom -I$Y/wrappers/libproc -I$X/osfmk -I$X/bsd -I$X/iokit -I$P/private -I$P/include -I$T/private -ffreestanding -include stdatomic.h"
-lib syscall "$YF" $G/sys/*.s $Y/mach/mach_traps.s $Y/wrappers/*.s $Y/custom/*.s $Y/wrappers/unix03/*.c $Y/wrappers/libproc/libproc.c $Y/wrappers/spawn/posix_spawn.c $(ls $Y/wrappers/cancelable/*.c | grep -v -e "-base.c") $(ls $Y/mach/*.c $Y/wrappers/*.c $Y/custom/*.c $Y/os/alloc_once.c $G/mig/*User.c | grep -v -e "-base.c" -e exclaves -e _libc_funcptr -e _libc_weak_funcptr)
+# legacy/select.c and legacy/getaudit.c: the plain _select, _pselect, _getaudit, _setaudit that Apple exports besides the $1050 / $DARWIN_EXTSN names
+lib syscall "$YF" $G/sys/*.s $Y/mach/mach_traps.s $Y/wrappers/*.s $Y/custom/*.s $Y/wrappers/unix03/*.c $Y/wrappers/legacy/select.c $Y/wrappers/legacy/getaudit.c $Y/wrappers/libproc/libproc.c $Y/wrappers/spawn/posix_spawn.c $(ls $Y/wrappers/cancelable/*.c | grep -v -e "-base.c") $(ls $Y/mach/*.c $Y/wrappers/*.c $Y/custom/*.c $Y/os/alloc_once.c $G/mig/*User.c | grep -v -e "-base.c" -e exclaves -e _libc_funcptr -e _libc_weak_funcptr)
 
 # pthread.c carries its own memset/bzero/memcpy for a libpthread that is a dylib of its own; here libplatform's are in the same image
 # and mach_init() calls _pthread_set_self(NULL) before __pthread_init, which only the dyld variant of the function accepts

@@ -83,6 +83,17 @@ jobs:
       - uses: actions/checkout@v4
       - name: our libmacho in place of Apple's, same program, outputs compared
         run: sh src/libmacho/mac.sh "$RUNNER_TEMP/out"
+  libdnssd:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15-intel, macos-26-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: our libsystem_dnssd in place of Apple's (the system's mDNSResponder answers), same program, outputs compared
+        run: sh src/libdnssd/mac.sh "$RUNNER_TEMP/out"
   libmalloc:
     # builds (118 of 118 exports, no object left out) but dyld does not let DYLD_LIBRARY_PATH replace libsystem_malloc: the job reports it and does not fail the workflow
     continue-on-error: true
