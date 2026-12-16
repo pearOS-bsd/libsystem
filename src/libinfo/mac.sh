@@ -18,7 +18,8 @@ FL="-arch x86_64 -O2 -w -DDS_AVAILABLE -include $S/compat.h -I$R/src/libsystem/i
 # (the mDNS module needs libsystem_dnssd's headers and mDNSResponder: not built, a stub says there is no such module)
 for f in $I/lookup.subproj/*.c $I/gen.subproj/*.c $I/membership.subproj/*.c; do
 	case $f in *mdns_module.c) continue ;; esac
-	cc $FL -c "$f" -o "$W/obj/$(basename "$f").o" 2> "$W/obj/$(basename "$f").err" || { echo "$f" >> "$W/failed.txt"; grep -m3 error: "$W/obj/$(basename "$f").err"; }
+	X=; case $f in */ip6opt.c|*/rthdr.c) X=-D__APPLE_USE_RFC_2292 ;; esac
+	cc $FL $X -c "$f" -o "$W/obj/$(basename "$f").o" 2> "$W/obj/$(basename "$f").err" || { echo "$f" >> "$W/failed.txt"; grep -m3 error: "$W/obj/$(basename "$f").err"; }
 done
 echo "left out: $(wc -l < "$W/failed.txt" | tr -d ' ')"; cat "$W/failed.txt"
 cat > "$W/mdns_stub.c" <<'END'
