@@ -11,6 +11,9 @@ ld, nm, out, work, exports = sys.argv[1:6]
 dyldin = sys.argv[6:]		# libdyld.dylib is linked from these (its own parts, and libdsup.a on demand)
 S = os.path.join(work, 'split')
 LIBS = ['libsystem_kernel', 'libsystem_platform', 'libsystem_pthread', 'libsystem_malloc', 'libsystem_c', 'libsystem_blocks', 'libsystem_info', 'libsystem_m']
+# PEAR_EXTERNAL="_xpc_ _bootstrap_look_up2 ...": symbol prefixes that live in a library outside this set (libxpc, libdispatch) and that the root has: an object that needs
+# them is kept (the libraries are linked with -undefined dynamic_lookup).  Empty by default: a root without those libraries must not load an image that asks for them.
+EXTERNAL = tuple(os.environ.get('PEAR_EXTERNAL', '').split())
 LINKER = ('___dso_handle', 'dyld_stub_binder', '__mh_dylib_header')
 
 def symbols(path):
@@ -48,7 +51,7 @@ while True:
     for l in LIBS:
         for o, (d, u) in objs[l].items():
             # a name without '_' is an unused .globl of an assembler file (libsyscall's SYS.h), not a reference
-            miss = sorted(s for s in u - have if s.startswith('_') and not s.startswith(('section$', 'segment$')))
+            miss = sorted(s for s in u - have if s.startswith('_') and not s.startswith(('section$', 'segment$')) and not s.startswith(EXTERNAL))
             if miss:
                 bad.append((l, o, miss))
     if not bad:
