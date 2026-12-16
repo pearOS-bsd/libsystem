@@ -16,7 +16,7 @@ I=$W/Libinfo; L=$OUT/usr/lib/system/libsystem_info.dylib
 FL="-arch x86_64 -O2 -w -DDS_AVAILABLE -include $S/compat.h -I$R/src/libsystem/include -I$W/inc -I$I/Libinfo -I$I/lookup.subproj -I$I/gen.subproj -I$I/membership.subproj -I$I/rpc.subproj -idirafter $W/dyld/include"
 : > "$W/failed.txt"
 # (the mDNS module needs libsystem_dnssd's headers and mDNSResponder: not built, a stub says there is no such module)
-for f in $I/lookup.subproj/*.c $I/gen.subproj/*.c $I/membership.subproj/*.c; do
+for f in $I/Libinfo/*.c $I/lookup.subproj/*.c $I/gen.subproj/*.c $I/membership.subproj/*.c; do
 	case $f in *mdns_module.c) continue ;; esac
 	X=; case $f in */ip6opt.c|*/rthdr.c) X=-D__APPLE_USE_RFC_2292 ;; esac
 	cc $FL $X -c "$f" -o "$W/obj/$(basename "$f").o" 2> "$W/obj/$(basename "$f").err" || { echo "$f" >> "$W/failed.txt"; grep -m3 error: "$W/obj/$(basename "$f").err"; }

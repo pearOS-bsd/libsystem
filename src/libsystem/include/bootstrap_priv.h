@@ -9,6 +9,6 @@
 #endif
 #ifndef PEAR_BOOTSTRAP_LOOK_UP
 #define PEAR_BOOTSTRAP_LOOK_UP
-kern_return_t bootstrap_look_up(mach_port_t bp, const name_t service_name, mach_port_t *sp);
+kern_return_t bootstrap_look_up(mach_port_t bp, const char *service_name, mach_port_t *sp);
 #endif
 kern_return_t bootstrap_look_up2(mach_port_t bp, const char *service_name, mach_port_t *sp, pid_t target_pid, uint64_t flags);

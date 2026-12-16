@@ -110,7 +110,7 @@ lib malloc "-I$B/inc -include $R/src/libsystem/include/pear_libc.h -DPRIVATE=1 -
 # libsystem_info: Libinfo (the user, group, host and service databases)
 I_=$W/Libinfo
 mkdir -p $B/inc/dispatch; cp $W/libdispatch/private/*.h $B/inc/dispatch/
-lib info "-I$I_/Libinfo -I$I_/lookup.subproj -I$I_/gen.subproj -I$I_/membership.subproj -I$I_/rpc.subproj -I$W/libdispatch/private -I$W/libdispatch -idirafter $R/upstream/libresolv -idirafter $LC/include -I$B/inc -DDS_AVAILABLE -I$LC -I$Y/wrappers -I$Y/wrappers/libproc -ffreestanding -include stdatomic.h" $I_/lookup.subproj/*.c $I_/gen.subproj/*.c $I_/membership.subproj/*.c
+lib info "-I$I_/Libinfo -I$I_/lookup.subproj -I$I_/gen.subproj -I$I_/membership.subproj -I$I_/rpc.subproj -I$W/libdispatch/private -I$W/libdispatch -idirafter $R/upstream/libresolv -idirafter $LC/include -I$B/inc -DDS_AVAILABLE -I$LC -I$Y/wrappers -I$Y/wrappers/libproc -ffreestanding -include stdatomic.h" $I_/Libinfo/*.c $I_/lookup.subproj/*.c $I_/gen.subproj/*.c $I_/membership.subproj/*.c
 
 # the Blocks runtime (src/libclosure)
 lib blocks "-fblocks -I$R/src/libclosure -I$R/src/libclosure/include" $R/src/libclosure/*.c $R/src/libclosure/*.cpp
