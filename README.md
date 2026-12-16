@@ -26,7 +26,7 @@ The system C library layer (what `/usr/lib/libSystem.B.dylib` is made of): `libs
 
 | `libsystem_m.dylib` (828 of 846 exports) | `src/libm/mac.sh OUT` | macOS 15 and 26: 21,904 results of 115 functions, 96.8 % bit for bit the same, all within 2 ulp (tgamma/lgamma: Apple's shipped code differs from the open source) |
 | `libsystem_info.dylib` (431 of 431 exports, no mDNS module) | `src/libinfo/mac.sh OUT` | macOS 15 and 26: 31 lines identical (passwd/group, `mbr_*` through the real opendirectoryd, getaddrinfo from the files) |
-| `libsystem_malloc.dylib` | `src/libmalloc/mac.sh OUT` | see the CI result of `mac.yml` |
+| `libsystem_malloc.dylib` (118 of 118 exports) | `src/libmalloc/mac.sh OUT` | builds on macOS 15 and 26 with no object left out, but dyld keeps Apple's libsystem_malloc when `DYLD_LIBRARY_PATH` names ours: not replaced yet (job is `continue-on-error`) |
 | `libsystem_blocks.dylib` (19 of 19) | `src/libclosure/mac.sh OUT` | macOS 15 and 26: the Blocks test |
 
 The data libiconv reads (`/usr/share/i18n`) is the system's.  `libSystem.B.dylib` itself cannot be replaced on a Mac: Apple's dyld calls Apple's initializer; it runs under our dyld and darwinator (`test/run.sh`).
