@@ -15,7 +15,8 @@ jobs:
       - uses: actions/checkout@v4
         with: { repository: pearOS-bsd/dyld, path: dyld }
       - uses: actions/checkout@v4
-        with: { repository: pearOS-bsd/darwinator, path: darwinator }
+        # feat/libsystem-clock: select() with the padding of Darwin's timeval (until it is in main)
+        with: { repository: pearOS-bsd/darwinator, ref: feat/libsystem-clock, path: darwinator }
       - name: Build and run on FreeBSD
         uses: cross-platform-actions/action@v1.7.0
         with:

@@ -118,6 +118,12 @@ int main(int argc, char **argv)
 		int r3 = nanosleep(&rq3, &rm3);
 		CHECK("nanosleep interrupted: EINTR and the time left", r3 == -1 && errno == EINTR && rm3.tv_sec == 1 && rm3.tv_nsec > 700000000);
 	}
+	{	/* the plain _select and _pselect of libsystem_kernel (Apple exports them besides select$1050 and select$DARWIN_EXTSN); legacy: at least 10 ms for a smaller timeout */
+		int (*sel)(int, void *, void *, void *, struct timeval *) = dlsym(RTLD_DEFAULT, "select");
+		struct timeval tv = { 0, 1000 }, t0, t1; gettimeofday(&t0, NULL);
+		int r4 = sel ? sel(0, NULL, NULL, NULL, &tv) : -2; gettimeofday(&t1, NULL);
+		CHECK("plain select(): timeout, at least 10 ms (legacy)", r4 == 0 && (t1.tv_sec - t0.tv_sec) * 1000000 + (t1.tv_usec - t0.tv_usec) >= 9000 && dlsym(RTLD_DEFAULT, "pselect") && dlsym(RTLD_DEFAULT, "getaudit"));
+	}
 	/* the objects that need libdispatch, libxpc or libnotify exist only when tools/split.py ran with PEAR_EXTERNAL=1 and the root has those libraries */
 	if (dlsym(RTLD_DEFAULT, "psort") && dlsym(RTLD_DEFAULT, "dispatch_group_create")) {
 		int a[2000]; for (int i = 0; i < 2000; i++) a[i] = (i * 7919) % 2003;
