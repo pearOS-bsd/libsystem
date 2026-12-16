@@ -2,21 +2,21 @@
 
 The system C library layer (what `/usr/lib/libSystem.B.dylib` is made of): `libsyscall` (system calls and Mach traps, the user side of `darwinator`), `Libc`, `Libm`, `libpthread`, `libplatform`, `libmalloc`, `libclosure`, `libinfo`, `copyfile`, `removefile`.
 
-**Status (2026-12-16): Apple's split layout, nine libraries.** `tools/build.sh DYLDREPO WORK OUT` (FreeBSD, llvm21) builds `dyld`, `/usr/lib/libSystem.B.dylib` (re-exporting) and eight libraries under `/usr/lib/system`; `test/run.sh WORK OUT` runs 41 checks under darwinator with the dyld cache refused.  Coverage of the exports of macOS 26.7.2 (`exports/`, names only; a name is not proof of behaviour):
+**Status (2026-12-16, round 4): Apple's split layout, nine libraries.** `tools/build.sh DYLDREPO WORK OUT` (FreeBSD, llvm21) builds `dyld`, `/usr/lib/libSystem.B.dylib` (re-exporting) and eight libraries under `/usr/lib/system`; `test/run.sh WORK OUT` runs 45 checks under darwinator (47 with `PEAR_EXTERNAL=1`) with the dyld cache refused.  Coverage of the exports of macOS 26.7.2 (`exports/`, names only; a name is not proof of behaviour):
 
 | library | exported / Apple's |
 |---|---|
-| libsystem_kernel | 1332 / 1581 |
+| libsystem_kernel | 1338 / 1581 (the rest: exclaves, nexus/channel networking, `host_priv` MIG, `exc_server`, work intervals, zone/reclaim debugging) |
 | libsystem_platform | 181 / 192 |
 | libsystem_pthread | 200 / 209 |
 | libsystem_malloc | 118 / 118 |
-| libsystem_c | 1205 / 1360 |
+| libsystem_c | 1214 / 1360 (1255 with `PEAR_EXTERNAL=1`) |
 | libsystem_blocks | 19 / 19 |
 | libdyld | built from Apple's source, not counted |
-| libsystem_info | 368 / 431 (431 / 431 when built on a Mac or with `PEAR_EXTERNAL`, see below) |
+| libsystem_info | 388 / 431 (427 / 431 with `PEAR_EXTERNAL=1`; 431 / 431 when built on a Mac; the 4 left on FreeBSD are `_res_*`/`__res`, which ask mDNSResponder and need `dnsinfo`) |
 | libsystem_m | 828 / 846 (`tools/build-m.sh`, `src/libm`) |
 
-`tools/split.py` puts every object in its library and leaves out only those that need a symbol nothing defines (`WORK/libsystem-obj/split/left-out.txt`: psort wants libdispatch, utmpx, filesec/ACL, arc4random.c wants corecrypto).  `src/libsystem/stubs.c` holds what says "not available" (os_log, asl, vouchers, vm reclaim, nano zone, notifyd) and what stands in for libdispatch in Libinfo.  Libinfo answers from the files of `/etc` through its own search and cache modules; its XPC modules (opendirectoryd, mDNSResponder) need libxpc and are not built, so there is no DNS and no `membership` API.  Known gap: `sleep()`/`nanosleep()` with a remainder fail under darwinator (`clock_get_time`).  Not in the pearOS image yet; on a Mac these libraries are part of the dyld cache and were not put in place of Apple's.
+`tools/split.py` puts every object in its library and leaves out only those that need a symbol nothing defines (`WORK/libsystem-obj/split/left-out.txt`: 27 objects by default, 5 with `PEAR_EXTERNAL=1`: arc4random.c wants corecrypto's `ccrng` (a stub answers from `getentropy`), 4 utmpx objects want asl's object API, which Apple's syslogd serves).  `src/libsystem/stubs.c` holds what says "not available" (os_log, asl, vouchers, vm reclaim, nano zone, notifyd) and what stands in for libdispatch in Libinfo.  Libinfo answers from the files of `/etc` through its own search and cache modules; its XPC modules (opendirectoryd, mDNSResponder) need libxpc and are not built, so there is no DNS and no `membership` API.  `sleep()` and an interrupted `nanosleep()` (remainder from `clock_get_time`) pass under darwinator.  Not in the pearOS image yet; on a Mac these libraries are part of the dyld cache and were not put in place of Apple's.
 
 ## Libraries that do replace Apple's on a Mac
 | library | build | test on macOS (CI, `.github/workflows/mac.yml`) |
@@ -28,10 +28,13 @@ The system C library layer (what `/usr/lib/libSystem.B.dylib` is made of): `libs
 | `libsystem_info.dylib` (431 of 431 exports, no mDNS module) | `src/libinfo/mac.sh OUT` | macOS 15 and 26: 31 lines identical (passwd/group, `mbr_*` through the real opendirectoryd, getaddrinfo from the files) |
 | `libsystem_malloc.dylib` (118 of 118 exports) | `src/libmalloc/mac.sh OUT` | builds on macOS 15 and 26 with no object left out, but dyld keeps Apple's libsystem_malloc when `DYLD_LIBRARY_PATH` names ours: not replaced yet (job is `continue-on-error`) |
 | `libsystem_blocks.dylib` (19 of 19) | `src/libclosure/mac.sh OUT` | macOS 15 and 26: the Blocks test |
+| `libcopyfile.dylib` (11 of 11 exports) | `src/libcopyfile/mac.sh OUT` | macOS 15 and 26: copyfile(3) flags, recursive copies, xattrs, state callbacks, `xattr_flags` calls, outputs compared (job added in round 4) |
+| `libmacho.dylib` (121 exports, cctools) | `src/libmacho/mac.sh OUT` | macOS 15 and 26: arch table, fat arch choice, section lookups on the program's own header, the `swap_*` functions on made-up structures, outputs compared (job added in round 4) |
+| `libsystem_dnssd.dylib` (45 of 61 exports; the other 16, `DNSServiceAttr*` and the `*Ex` calls, are Apple additions not in the open source) | `src/libdnssd/mac.sh OUT`, FreeBSD: `tools/small-libs.sh` | macOS 15 and 26: TXT record calls, full names, a query for localhost, register + browse + resolve against the system's mDNSResponder, outputs compared (job added in round 4) |
 
 The data libiconv reads (`/usr/share/i18n`) is the system's.  `libSystem.B.dylib` itself cannot be replaced on a Mac: Apple's dyld calls Apple's initializer; it runs under our dyld and darwinator (`test/run.sh`).
 
-**XPC modules of libsystem_info.**  Libinfo's directory, membership and configuration-profile code speaks XPC to opendirectoryd.  Its private headers are replaced by small shims in `src/libsystem/include` (`xpc/private.h`, `opendirectory/odipc.h`, `bootstrap_priv.h`, `os/activity.h`), written from the observed wire.  A root without libxpc must not load an image that asks for it, so `tools/split.py` leaves those objects out unless `PEAR_EXTERNAL="_xpc __xpc _bootstrap_ _os_ _dispatch_"` says libxpc and libdispatch are there.
+**XPC modules of libsystem_info.**  Libinfo's directory, membership and configuration-profile code speaks XPC to opendirectoryd.  Its private headers are replaced by small shims in `src/libsystem/include` (`xpc/private.h`, `opendirectory/odipc.h`, `bootstrap_priv.h`, `os/activity.h`), written from the observed wire.  A root without libxpc must not run code that calls into it, so by default `tools/split.py` leaves those objects out.  With `PEAR_EXTERNAL=1` (set it for `tools/build.sh` or `tools/resplit.sh`) it keeps them (15 objects of Libc and Libinfo: `psort`, filesec/ACL, `mbr_*`, the NIS client, the directory-service module) and links each library with a weak two-level reference to `libdispatch`, `libxpc` and `libsystem_notify` (stub `.tbd` files made from the names used): a root that has those libraries binds as Apple's does, `tools/umbrella.sh` re-exports them from `libSystem.B`.  The stand-ins for `dispatch_*` and `notify_*` in `stubs.c` are not built then, so they cannot hide the real ones.  Tested under darwinator with libdispatch, libxpc (157 of 800 exports implemented, the rest answer 0), libobjc, libc++, libcompiler_rt and the small libraries in the root: 47 checks, 0 failed (the CI job runs the default root only).
 
 Source: the open projects at github.com/apple-oss-distributions (APSL 2.0); our changes are marked as such.
 
