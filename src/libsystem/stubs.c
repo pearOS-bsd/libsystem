@@ -12,19 +12,6 @@
 /* Built once for each library of the split layout: PEAR_KERNEL, PEAR_PLATFORM, PEAR_C, PEAR_MALLOC, PEAR_INFO */
 
 #ifdef PEAR_KERNEL
-/* mach_vm_reclaim (deferred reclaim ring) is not built: libmalloc's xzone allocator is told it is not there (KERN_NOT_SUPPORTED) */
-#define NS 46
-int mach_vm_reclaim_ring_allocate(void *a, unsigned b, unsigned c) { (void)a; (void)b; (void)c; return NS; }
-int mach_vm_reclaim_ring_resize(void *a, unsigned b) { (void)a; (void)b; return NS; }
-int mach_vm_reclaim_ring_capacity(void *a, unsigned *b) { (void)a; if (b) *b = 0; return NS; }
-int mach_vm_reclaim_ring_flush(void *a, unsigned b) { (void)a; (void)b; return NS; }
-unsigned mach_vm_reclaim_round_capacity(unsigned c) { return c; }
-int mach_vm_reclaim_try_enter(void) { return NS; }
-int mach_vm_reclaim_try_cancel(void) { return NS; }
-int mach_vm_reclaim_query_state(void) { return NS; }
-int mach_vm_reclaim_is_reusable(int s) { (void)s; return 0; }
-int mach_vm_reclaim_update_kernel_accounting(void *a) { (void)a; return NS; }
-
 /* vouchers (libdispatch's side of them) do not exist */
 int voucher_mach_msg_set(void *m) { (void)m; return 0; }
 void voucher_mach_msg_revert(void *s) { (void)s; }

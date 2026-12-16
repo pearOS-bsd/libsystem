@@ -31,6 +31,7 @@ extern int posix_spawn(pid_t *, const char *, const void *, const void *, char *
 #include <mach/exc.h>
 #include <mach/message.h>
 extern boolean_t exc_server(mach_msg_header_t *, mach_msg_header_t *);
+unsigned os_inet_checksum(const void *, unsigned, unsigned); int proc_listpidspath(unsigned, unsigned, const char *, unsigned, void *, int);
 extern kern_return_t host_get_exception_ports(host_priv_t, exception_mask_t, exception_mask_t *, mach_msg_type_number_t *, mach_port_t *, exception_behavior_t *, thread_state_flavor_t *);
 static int exc_seen; static exception_type_t exc_type; static exception_data_type_t exc_code0;
 /* found by exc_server through dlsym(RTLD_DEFAULT, "catch_exception_raise"), as in Apple's exc_catcher.c */
@@ -187,6 +188,10 @@ int main(int argc, char **argv)
 		boolean_t bad = exc_server(&(mach_msg_header_t){ .msgh_size = sizeof(mach_msg_header_t), .msgh_id = 9999 }, &rp.h);
 		CHECK("exc_server refuses an unknown id", !bad);
 		CHECK("host_get_exception_ports is exported", (void *)host_get_exception_ports != NULL);
+		/* libsyscall's skywalk checksum (Apple's source, built as is): the RFC 1071 example, 00 01 f2 03 f4 f5 f6 f7 sums to 0xddf2 in network order; the function returns the folded sum (not its complement) as host-order 16-bit words: 0xf2dd */
+		{ static const unsigned char d[8] = { 0x00, 0x01, 0xf2, 0x03, 0xf4, 0xf5, 0xf6, 0xf7 }; unsigned r = os_inet_checksum(d, 8, 0);
+		  printf("     os_inet_checksum = %#x\n", r); CHECK("os_inet_checksum (RFC 1071 example)", r == 0xf2dd); }
+		CHECK("proc_listpidspath is exported", (void *)proc_listpidspath != NULL);
 	}
 	printf("%d check(s) failed\n", failed);
 	return failed;

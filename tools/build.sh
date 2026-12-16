@@ -50,6 +50,8 @@ $CC $CFL -DVARIANT_NO_RESOLVERS=1 -I$B/inc -I$Y/wrappers $PF -c $P/src/os/alloc_
 for f in $(cd $P/src/string/generic && ls ff*.c fl*.c | sed "s/\.c$//"); do $CC $CFL -DVARIANT_NO_RESOLVERS=1 $PF -c $P/src/string/generic/$f.c -o $B/platform_$f.o || exit 1; done
 YF="-I$Y/wrappers/string -I$G/include -I$Y/os -I$Y/wrappers/spawn -I$G/include/mach -DPRIVATE=1 -DLIBSYSCALL_INTERFACE=1 -I$G/sys -I$Y/mach -I$Y/wrappers -I$Y -I$Y/custom -I$Y/wrappers/libproc -I$X/osfmk -I$X/bsd -I$X/iokit -I$P/private -I$P/include -I$T/private -ffreestanding -include stdatomic.h"
 # (made here: the flags of a file are found by its name, and these two need __DARWIN_UNIX03=0 (set before <sys/cdefs.h> is read by the prelude) where the files of the same name in cancelable/ do not)
+# vm_reclaim.c reads the MIG header of the vm_map routines (mach_vm_internal.h) after <mach/mach.h> has read the SDK one: the two declare mach_make_memory_entry differently
+echo "vm_reclaim.c -D_vm_map_user_" >> $B/flags
 for f in select getaudit; do printf '#include "%s/wrappers/legacy/%s.c"\n' $Y $f > $B/legacy_$f.c; echo "legacy_$f.c -D__DARWIN_UNIX03=0 -D__DARWIN_VERS_1050=0" >> $B/flags; done
 # legacy/select.c and legacy/getaudit.c: the plain _select, _pselect, _getaudit, _setaudit that Apple exports besides the $1050 / $DARWIN_EXTSN names
 # the MIG interfaces libsyscall builds as its own Xcode project does (exc.defs client and server with catch_ = internal_catch_, host_priv.defs without
@@ -61,7 +63,7 @@ for d in mach/exc.defs mach/host_priv.defs mach/servers/netname.defs; do
 done
 # skywalk (os_packet, os_channel, os_nexus): xnu keeps the headers in subdirectories and installs them flat as <skywalk/...>
 mkdir -p $B/skyinc/skywalk; for d in $X/bsd/skywalk $X/bsd/skywalk/core $X/bsd/skywalk/packet $X/bsd/skywalk/channel $X/bsd/skywalk/nexus; do cp $d/*.h $B/skyinc/skywalk/ 2>/dev/null; done
-lib syscall "$YF -I$B/mig -I$B/skyinc" $G/sys/*.s $Y/mach/mach_traps.s $Y/wrappers/*.s $Y/custom/*.s $Y/wrappers/unix03/*.c $B/legacy_select.c $B/legacy_getaudit.c $Y/wrappers/libproc/libproc.c $Y/wrappers/libproc/proc_listpidspath.c $Y/wrappers/skywalk/*.c $Y/wrappers/skywalk/*.s $Y/os/log_data.c $Y/wrappers/spawn/posix_spawn.c $(ls $Y/wrappers/cancelable/*.c | grep -v -e "-base.c") $(ls $Y/mach/*.c $Y/wrappers/*.c $Y/custom/*.c $Y/os/alloc_once.c $G/mig/*User.c $B/mig/*.c | grep -v -e "/mig/host_privServer.c" -e "/mig/netnameServer.c" -e "/gen/mig/excUser.c" -e "/gen/mig/host_privUser.c" -e "-base.c" -e exclaves -e _libc_funcptr -e _libc_weak_funcptr)
+lib syscall "$YF -I$B/mig -I$B/skyinc" $G/sys/*.s $Y/mach/mach_traps.s $Y/wrappers/*.s $Y/custom/*.s $Y/wrappers/unix03/*.c $B/legacy_select.c $B/legacy_getaudit.c $Y/wrappers/libproc/libproc.c $Y/wrappers/libproc/proc_listpidspath.c $Y/wrappers/skywalk/*.c $Y/wrappers/skywalk/*.s $Y/os/log_data.c $Y/wrappers/spawn/posix_spawn.c $(ls $Y/wrappers/cancelable/*.c | grep -v -e "-base.c") $(ls $Y/mach/*.c $Y/wrappers/*.c $Y/custom/*.c $Y/os/alloc_once.c $G/mig/*User.c $B/mig/*.c | grep -v -e "/mig/host_privServer.c" -e "/mig/netnameServer.c" -e "/gen/mig/excUser.c" -e "/gen/mig/host_privUser.c" -e "-base.c" -e _libc_funcptr -e _libc_weak_funcptr)
 
 # pthread.c carries its own memset/bzero/memcpy for a libpthread that is a dylib of its own; here libplatform's are in the same image
 # and mach_init() calls _pthread_set_self(NULL) before __pthread_init, which only the dyld variant of the function accepts
