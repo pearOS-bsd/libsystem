@@ -28,16 +28,26 @@ nm -gUj "$L" | sort -u > "$OUT/have"
 echo "exports of Apple's list present: $(sort -u "$R/exports/libsystem_malloc.exp" | comm -12 - "$OUT/have" | wc -l | tr -d ' ') of $(sort -u "$R/exports/libsystem_malloc.exp" | wc -l | tr -d ' ')"
 cc -arch x86_64 -w -O0 -o "$OUT/malloc_test" "$R/test/malloc_test.c"
 "$OUT/malloc_test" who | tee "$OUT/who-apple.txt"
-# dyld keeps Apple's image for the install name, so ours goes in by interposing: same objects, entry points aliased as pear_*, a table that maps Apple's names to them
-PL=$OUT/pear/interpose.dylib; LP=$OUT/pear/libpearmalloc.dylib; mkdir -p "$OUT/pear"; AL=""; for n in malloc free calloc realloc valloc posix_memalign aligned_alloc malloc_size malloc_good_size malloc_default_zone malloc_zone_malloc malloc_zone_calloc malloc_zone_free malloc_zone_realloc malloc_zone_valloc malloc_zone_memalign malloc_zone_from_ptr malloc_create_zone; do AL="$AL -Wl,-alias,_$n,_pear_$n"; done
+# dyld keeps Apple's image for the install name, so ours goes in by interposing: same objects, entry points aliased as pear_*, a table that maps Apple's names to them.
+# Every function Apple's list exports is interposed (zones made by ours must be registered, destroyed, named by ours too); ___malloc_init and ___malloc_late_init are left to
+# Apple's libSystem initialiser, ours is initialised by pear_init.c on first use.
+PL=$OUT/pear/interpose.dylib; LP=$OUT/pear/libpearmalloc.dylib; mkdir -p "$OUT/pear/link"
+sort -u "$R/exports/libsystem_malloc.exp" > "$OUT/exp.sorted"
+nm -g "$L" | awk '$2 == "T" { print $3 }' | sort -u | comm -12 - "$OUT/exp.sorted" | grep -v -e '^___malloc_init$' -e '^___malloc_late_init$' > "$OUT/pear/funcs.txt"
+echo "functions interposed: $(wc -l < "$OUT/pear/funcs.txt" | tr -d ' ')"
+AL=""; for n in $(cat "$OUT/pear/funcs.txt"); do AL="$AL -Wl,-alias,$n,_pear$n"; done
 cc -arch x86_64 -w -c -o "$W/pear_init.o" "$S/pear_init.c"
 cc -arch x86_64 -dynamiclib -install_name "$OUT/pear/libpearmalloc.dylib" -Wl,-undefined,dynamic_lookup $AL -o "$OUT/pear/libpearmalloc.dylib" "$W"/obj/*.o "$W/pear_init.o"
 codesign -f -s - "$OUT/pear/libpearmalloc.dylib"
 # the table lives in a second image: in the first, _malloc would resolve to our own definition and replacee and replacement would be the same address
 # link against a copy that exports only the pear_* names (same install name), so Apple's names bind to libSystem and not to ours
-mkdir -p "$OUT/pear/link"; for n in malloc free calloc realloc valloc posix_memalign aligned_alloc malloc_size malloc_good_size malloc_default_zone malloc_zone_malloc malloc_zone_calloc malloc_zone_free malloc_zone_realloc malloc_zone_valloc malloc_zone_memalign malloc_zone_from_ptr malloc_create_zone; do echo "_pear_$n"; done > "$OUT/pear/link/exp.txt"
+{ for n in $(cat "$OUT/pear/funcs.txt"); do echo "_pear$n"; done; echo _pear_malloc_init; } > "$OUT/pear/link/exp.txt"
 cc -arch x86_64 -dynamiclib -install_name "$LP" -Wl,-undefined,dynamic_lookup $AL -Wl,-exported_symbols_list,"$OUT/pear/link/exp.txt" -o "$OUT/pear/link/libpearmalloc.dylib" "$W"/obj/*.o "$W/pear_init.o"
-cc -arch x86_64 -w -dynamiclib -install_name "$PL" -o "$PL" "$S/interpose.c" -lSystem "$OUT/pear/link/libpearmalloc.dylib"
+# the table: a local trampoline per function (dyld takes a tuple whose replacement is inside the interposing image and whose replacee is a bind; two binds are ignored)
+# that makes sure ours is initialised (libSystem's initialiser calls malloc before any constructor of ours runs) and jumps to ours; the arguments stay as they are
+{ echo ".text"; for n in $(cat "$OUT/pear/funcs.txt"); do printf '.globl _pear_t%s\n_pear_t%s:\n\tpushq %%rdi\n\tpushq %%rsi\n\tpushq %%rdx\n\tpushq %%rcx\n\tpushq %%r8\n\tpushq %%r9\n\tpushq %%rax\n\tcallq _pear_malloc_init\n\tpopq %%rax\n\tpopq %%r9\n\tpopq %%r8\n\tpopq %%rcx\n\tpopq %%rdx\n\tpopq %%rsi\n\tpopq %%rdi\n\tjmpq *_pear%s@GOTPCREL(%%rip)\n' "$n" "$n" "$n"; done
+	echo ".section __DATA,__interpose,interposing"; echo ".p2align 3"; for n in $(cat "$OUT/pear/funcs.txt"); do echo "	.quad _pear_t$n, $n"; done; echo ".text"; } > "$W/interpose.s"
+cc -arch x86_64 -w -dynamiclib -install_name "$PL" -o "$PL" "$W/interpose.s" -lSystem "$OUT/pear/link/libpearmalloc.dylib"
 # the linker leaves the __interpose section type 0 and dyld only takes S_INTERPOSING (0x0d): set it in the section header
 python3 - "$PL" <<'PY'
 import struct,sys
@@ -55,15 +65,15 @@ for _ in range(ncmds):
 print('interpose sections typed:',n)
 PY
 codesign -f -s - "$PL"
-nm -gUj "$LP" | grep -c '^_pear_' || true
+nm -gUj "$LP" | grep -c '^_pear' || true
 run_ours() { DYLD_INSERT_LIBRARIES="$PL" "$@"; }
-if run_ours "$OUT/malloc_test" who | tee "$OUT/who-ours.txt" | grep -q "malloc from .*/pear/libpearmalloc.dylib"; then MODE=interposed; else
+if run_ours "$OUT/malloc_test" who | tee "$OUT/who-ours.txt" | grep -q "malloc from .*/pear/"; then MODE=interposed; else
 	echo "note: dyld did not take the interpose table (DYLD_PRINT_INTERPOSING shows $(DYLD_PRINT_INTERPOSING=1 DYLD_INSERT_LIBRARIES="$PL" "$OUT/malloc_test" who 2>&1 | grep -ci interpos) lines); the test program is linked against ours instead"
 	# two-level namespace: ours listed before libSystem, so the program's malloc, free ... bind to our dylib
 	cc -arch x86_64 -w -O0 -o "$OUT/malloc_test_ours" "$R/test/malloc_test.c" "$LP"
 	run_ours() { shift; "$OUT/malloc_test_ours" "$@"; }
 	MODE=linked; run_ours x who | tee "$OUT/who-ours.txt"
-	grep -q "malloc from .*/pear/libpearmalloc.dylib" "$OUT/who-ours.txt" || { echo "FAIL: our malloc is not the one the program calls"; exit 1; }
+	grep -q "malloc from .*/pear/" "$OUT/who-ours.txt" || { echo "FAIL: our malloc is not the one the program calls"; exit 1; }
 fi
 echo "mode: $MODE"
 "$OUT/malloc_test" > "$OUT/apple.txt"
