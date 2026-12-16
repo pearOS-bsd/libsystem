@@ -2,7 +2,7 @@ name: in place of Apple's (macOS)
 # builds our libraries on a Mac and runs the same test binary with Apple's and with ours (DYLD_LIBRARY_PATH)
 on:
   push:
-    paths: ['src/libclosure/**', 'src/libm/**', 'src/libmalloc/**', 'test/malloc_test.c', 'src/libinfo/**', 'test/libinfo_test.c', 'src/libsystem/include/**', 'tools/build-m.sh', 'test/libm_test.c', 'test/ulpdiff.py', 'src/libiconv/**', 'src/libresolv/**', 'upstream/libiconv/**', 'upstream/libresolv/**', 'exports/**', '.github/workflows/mac.yml']
+    paths: ['src/libclosure/**', 'src/libm/**', 'src/libmalloc/**', 'test/malloc_test.c', 'src/libinfo/**', 'test/libinfo_test.c', 'src/libsystem/include/**', 'tools/build-m.sh', 'test/libm_test.c', 'test/ulpdiff.py', 'src/libiconv/**', 'src/libresolv/**', 'upstream/libiconv/**', 'upstream/libresolv/**', 'exports/**', 'src/libcopyfile/**', 'src/libmacho/**', 'src/libdnssd/**', 'test/copyfile_test.c', 'test/macho_test.c', 'test/dnssd_test.c', '.github/workflows/mac.yml']
   workflow_dispatch:
 jobs:
   libiconv:
