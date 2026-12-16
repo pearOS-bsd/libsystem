@@ -57,13 +57,13 @@ for f in select getaudit; do printf '#include "%s/wrappers/legacy/%s.c"\n' $Y $f
 # the MIG interfaces libsyscall builds as its own Xcode project does (exc.defs client and server with catch_ = internal_catch_, host_priv.defs without
 # KERNEL_USER, which would name the client routines r_*, and servers/netname.defs): made here with the migcom of WORK, not taken from the dyld tree
 mkdir -p $B/mig
-for d in mach/exc.defs mach/host_priv.defs mach/servers/netname.defs; do
+for d in mach/exc.defs mach/host_priv.defs mach/servers/netname.defs mach/mach_host.defs; do
 	n=$(basename $d .defs)
-	cc -E -x c -undef -D__MIGCOM__ -D__x86_64__ -D__LP64__ -DLIBSYSCALL_INTERFACE=1 -DMACH_KERNEL_PRIVATE=0 -nostdinc -I$I -I$X/osfmk -I$Y $Y/$d 2>/dev/null | (cd $B/mig && $W/build/mig/migcom -novouchers -header $n.h -user ${n}User.c -server ${n}Server.c -sheader ${n}_server.h) || exit 1
+	cc -E -x c -undef -D__MIGCOM__ -D__x86_64__ -D__LP64__ -DLIBSYSCALL_INTERFACE=1 -DPRIVATE=1 -DMACH_KERNEL_PRIVATE=0 -nostdinc -I$I -I$X/osfmk -I$Y $Y/$d 2>/dev/null | (cd $B/mig && $W/build/mig/migcom -novouchers -header $n.h -user ${n}User.c -server ${n}Server.c -sheader ${n}_server.h) || exit 1
 done
 # skywalk (os_packet, os_channel, os_nexus): xnu keeps the headers in subdirectories and installs them flat as <skywalk/...>
 mkdir -p $B/skyinc/skywalk; for d in $X/bsd/skywalk $X/bsd/skywalk/core $X/bsd/skywalk/packet $X/bsd/skywalk/channel $X/bsd/skywalk/nexus; do cp $d/*.h $B/skyinc/skywalk/ 2>/dev/null; done
-lib syscall "$YF -I$B/mig -I$B/skyinc" $G/sys/*.s $Y/mach/mach_traps.s $Y/wrappers/*.s $Y/custom/*.s $Y/wrappers/unix03/*.c $B/legacy_select.c $B/legacy_getaudit.c $Y/wrappers/libproc/libproc.c $Y/wrappers/libproc/proc_listpidspath.c $Y/wrappers/skywalk/*.c $Y/wrappers/skywalk/*.s $Y/os/log_data.c $Y/wrappers/spawn/posix_spawn.c $(ls $Y/wrappers/cancelable/*.c | grep -v -e "-base.c") $(ls $Y/mach/*.c $Y/wrappers/*.c $Y/custom/*.c $Y/os/alloc_once.c $G/mig/*User.c $B/mig/*.c | grep -v -e "/mig/host_privServer.c" -e "/mig/netnameServer.c" -e "/gen/mig/excUser.c" -e "/gen/mig/host_privUser.c" -e "-base.c" -e _libc_funcptr -e _libc_weak_funcptr)
+lib syscall "$YF -I$B/mig -I$B/skyinc" $G/sys/*.s $Y/mach/mach_traps.s $Y/wrappers/*.s $Y/custom/*.s $Y/wrappers/unix03/*.c $B/legacy_select.c $B/legacy_getaudit.c $Y/wrappers/libproc/libproc.c $Y/wrappers/libproc/proc_listpidspath.c $Y/wrappers/skywalk/*.c $Y/wrappers/skywalk/*.s $Y/os/log_data.c $Y/wrappers/spawn/posix_spawn.c $(ls $Y/wrappers/cancelable/*.c | grep -v -e "-base.c") $(ls $Y/mach/*.c $Y/wrappers/*.c $Y/custom/*.c $Y/os/alloc_once.c $G/mig/*User.c $B/mig/*.c | grep -v -e "/mig/host_privServer.c" -e "/mig/mach_hostServer.c" -e "/mig/netnameServer.c" -e "/gen/mig/excUser.c" -e "/gen/mig/host_privUser.c" -e "/gen/mig/mach_hostUser.c" -e "-base.c" -e _libc_funcptr -e _libc_weak_funcptr)
 
 # pthread.c carries its own memset/bzero/memcpy for a libpthread that is a dylib of its own; here libplatform's are in the same image
 # and mach_init() calls _pthread_set_self(NULL) before __pthread_init, which only the dyld variant of the function accepts
@@ -118,7 +118,7 @@ for f in fcntl:_fcntl select:_select,_pselect pselect-darwinext:_pselect\$DARWIN
 done
 
 # Mach calls that mach/mach_host.c (and friends) wrap: Apple's MIG build names the generated routine _kernelrpc_*
-for f in $B/syscall/*gen_mig_mach_hostUser.c.o $B/syscall/*gen_mig_mach_voucherUser.c.o; do
+for f in $B/syscall/*gen_mig_mach_hostUser.c.o $B/syscall/*_mig_mach_hostUser.c.o $B/syscall/*gen_mig_mach_voucherUser.c.o; do
 	[ -f $f ] || continue
 	args=; for s in host_create_mach_voucher host_get_atm_diagnostic_flag host_get_multiuser_config_flags host_check_multiuser_mode mach_voucher_extract_attr_recipe; do args="$args --redefine-sym _$s=__kernelrpc_$s"; done
 	/usr/local/llvm21/bin/llvm-objcopy $args $f || exit 1
