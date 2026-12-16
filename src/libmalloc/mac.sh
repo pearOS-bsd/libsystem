@@ -35,6 +35,22 @@ codesign -f -s - "$OUT/pear/libpearmalloc.dylib"
 mkdir -p "$OUT/pear/link"; for n in malloc free calloc realloc valloc posix_memalign aligned_alloc malloc_size malloc_good_size malloc_default_zone malloc_zone_malloc malloc_zone_calloc malloc_zone_free malloc_zone_realloc malloc_zone_valloc malloc_zone_memalign malloc_zone_from_ptr malloc_create_zone; do echo "_pear_$n"; done > "$OUT/pear/link/exp.txt"
 cc -arch x86_64 -dynamiclib -install_name "$LP" -Wl,-undefined,dynamic_lookup $AL -Wl,-exported_symbols_list,"$OUT/pear/link/exp.txt" -o "$OUT/pear/link/libpearmalloc.dylib" "$W"/obj/*.o
 cc -arch x86_64 -w -dynamiclib -install_name "$PL" -o "$PL" "$S/interpose.c" -lSystem "$OUT/pear/link/libpearmalloc.dylib"
+# the linker leaves the __interpose section type 0 and dyld only takes S_INTERPOSING (0x0d): set it in the section header
+python3 - "$PL" <<'PY'
+import struct,sys
+f=open(sys.argv[1],'r+b'); d=f.read(); n=0; o=32
+ncmds=struct.unpack_from('<I',d,16)[0]
+for _ in range(ncmds):
+    cmd,size=struct.unpack_from('<II',d,o)
+    if cmd==0x19:
+        nsects=struct.unpack_from('<I',d,o+64)[0]
+        for i in range(nsects):
+            s=o+72+i*80
+            if d[s:s+16].rstrip(b'\0')==b'__interpose':
+                f.seek(s+64); f.write(struct.pack('<I',0x0d)); n+=1
+    o+=size
+print('interpose sections typed:',n)
+PY
 codesign -f -s - "$PL"
 nm -gUj "$LP" | grep -c '^_pear_' || true
 run_ours() { DYLD_INSERT_LIBRARIES="$PL" "$@"; }
