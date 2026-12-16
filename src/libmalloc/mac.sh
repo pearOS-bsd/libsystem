@@ -31,7 +31,10 @@ PL=$OUT/pear/interpose.dylib; LP=$OUT/pear/libpearmalloc.dylib; mkdir -p "$OUT/p
 cc -arch x86_64 -dynamiclib -install_name "$OUT/pear/libpearmalloc.dylib" -Wl,-undefined,dynamic_lookup $AL -o "$OUT/pear/libpearmalloc.dylib" "$W"/obj/*.o
 codesign -f -s - "$OUT/pear/libpearmalloc.dylib"
 # the table lives in a second image: in the first, _malloc would resolve to our own definition and replacee and replacement would be the same address
-cc -arch x86_64 -w -dynamiclib -install_name "$PL" -o "$PL" "$S/interpose.c" "$OUT/pear/libpearmalloc.dylib"
+# link against a copy that exports only the pear_* names (same install name), so Apple's names bind to libSystem and not to ours
+mkdir -p "$OUT/pear/link"; for n in malloc free calloc realloc valloc posix_memalign aligned_alloc malloc_size malloc_good_size malloc_default_zone malloc_zone_malloc malloc_zone_calloc malloc_zone_free malloc_zone_realloc malloc_zone_valloc malloc_zone_memalign malloc_zone_from_ptr malloc_create_zone; do echo "_pear_$n"; done > "$OUT/pear/link/exp.txt"
+cc -arch x86_64 -dynamiclib -install_name "$LP" -Wl,-undefined,dynamic_lookup $AL -Wl,-exported_symbols_list,"$OUT/pear/link/exp.txt" -o "$OUT/pear/link/libpearmalloc.dylib" "$W"/obj/*.o
+cc -arch x86_64 -w -dynamiclib -install_name "$PL" -o "$PL" "$S/interpose.c" -lSystem "$OUT/pear/link/libpearmalloc.dylib"
 codesign -f -s - "$PL"
 nm -gUj "$LP" | grep -c '^_pear_' || true
 run_ours() { DYLD_INSERT_LIBRARIES="$PL" "$@"; }
