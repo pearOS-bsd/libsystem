@@ -14,9 +14,11 @@ M=$W/libmalloc; P=$W/libplatform; T=$W/libpthread; X=$W/xnu; L=$OUT/usr/lib/syst
 (cd "$W/inc" && dtrace -h -s "$M/src/magmallocProvider.d" -o magmallocProvider.h)
 FL="-arch x86_64 -O2 -w -include $S/compat.h -ffreestanding -include stdatomic.h -D__API_AVAILABLE_PLATFORM_bridgeos(x)=bridgeos,introduced=x -D__API_UNAVAILABLE_PLATFORM_bridgeos=bridgeos,unavailable -D__API_AVAILABLE_PLATFORM_xros(x)=xros,introduced=x -D__API_UNAVAILABLE_PLATFORM_xros=xros,unavailable -DPRIVATE=1 -DOS_ATOMIC_CONFIG_MEMORY_ORDER_DEPENDENCY=1 -DMALLOC_TARGET_DRIVERKIT=0 -I$W/inc -I$M/src -I$M/include -I$M/include/malloc -I$M/private -I$M/resolver -I$P/private -I$P/include -I$P/internal -I$T/private -I$X/libkern -I$X/libsyscall/wrappers -idirafter $W/dyld/include -idirafter $X/osfmk -idirafter $X/bsd -idirafter $X/libsyscall -idirafter $X/EXTERNAL_HEADERS -idirafter $R/src/libsystem/include"
 : > "$W/failed.txt"
-for f in $(ls "$M"/src/*.c | grep -v -e exclaves -e malloc_type_stubs) "$M"/src/xzone_malloc/*.c; do
+for f in $(ls "$M"/src/*.c | grep -v -e exclaves -e malloc_type_stubs -e nanov2_malloc) "$M"/src/xzone_malloc/*.c; do
 	cc $FL -c "$f" -o "$W/obj/$(basename "$f").o" 2> "$W/obj/$(basename "$f").err" || { echo "$f" >> "$W/failed.txt"; grep -m3 error: "$W/obj/$(basename "$f").err"; }
 done
+# nanov2_malloc.c is empty unless a variant is chosen (Apple's resolved/not-resolved split picks code per CPU); with both defined it is the whole allocator in one object
+cc $FL -DOS_VARIANT_NOTRESOLVED=1 -DOS_VARIANT_RESOLVED=1 -c "$M/src/nanov2_malloc.c" -o "$W/obj/nanov2_malloc.c.o" 2> "$W/obj/nanov2_malloc.err" || { echo "$M/src/nanov2_malloc.c" >> "$W/failed.txt"; grep -m3 error: "$W/obj/nanov2_malloc.err"; }
 echo "left out: $(wc -l < "$W/failed.txt" | tr -d ' ')"; cat "$W/failed.txt"
 cc -arch x86_64 -dynamiclib -install_name /usr/local/lib/libsystem_malloc.dylib -compatibility_version 1 -current_version 812 -Wl,-undefined,dynamic_lookup \
 	-o "$L" "$W"/obj/*.o
@@ -55,13 +57,13 @@ PY
 codesign -f -s - "$PL"
 nm -gUj "$LP" | grep -c '^_pear_' || true
 run_ours() { DYLD_INSERT_LIBRARIES="$PL" "$@"; }
-if run_ours "$OUT/malloc_test" who | tee "$OUT/who-ours.txt" | grep -q "malloc from $LP"; then MODE=interposed; else
+if run_ours "$OUT/malloc_test" who | tee "$OUT/who-ours.txt" | grep -q "malloc from .*/pear/libpearmalloc.dylib"; then MODE=interposed; else
 	echo "note: dyld did not take the interpose table (DYLD_PRINT_INTERPOSING shows $(DYLD_PRINT_INTERPOSING=1 DYLD_INSERT_LIBRARIES="$PL" "$OUT/malloc_test" who 2>&1 | grep -ci interpos) lines); the test program is linked against ours instead"
 	# two-level namespace: ours listed before libSystem, so the program's malloc, free ... bind to our dylib
 	cc -arch x86_64 -w -O0 -o "$OUT/malloc_test_ours" "$R/test/malloc_test.c" "$LP"
 	run_ours() { shift; "$OUT/malloc_test_ours" "$@"; }
 	MODE=linked; run_ours x who | tee "$OUT/who-ours.txt"
-	grep -q "malloc from $LP" "$OUT/who-ours.txt" || { echo "FAIL: our malloc is not the one the program calls"; exit 1; }
+	grep -q "malloc from .*/pear/libpearmalloc.dylib" "$OUT/who-ours.txt" || { echo "FAIL: our malloc is not the one the program calls"; exit 1; }
 fi
 echo "mode: $MODE"
 "$OUT/malloc_test" > "$OUT/apple.txt"
