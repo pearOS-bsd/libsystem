@@ -28,7 +28,7 @@ cc -arch x86_64 -w -O0 -o "$OUT/malloc_test" "$R/test/malloc_test.c"
 "$OUT/malloc_test" who | tee "$OUT/who-apple.txt"
 # dyld keeps Apple's image for the install name, so ours goes in by interposing: same objects, entry points aliased as pear_*, a table that maps Apple's names to them
 PL=$OUT/pear/libpearmalloc.dylib; mkdir -p "$OUT/pear"; AL=""; for n in malloc free calloc realloc valloc posix_memalign aligned_alloc malloc_size malloc_good_size malloc_default_zone malloc_zone_malloc malloc_zone_calloc malloc_zone_free malloc_zone_realloc malloc_zone_valloc malloc_zone_memalign malloc_zone_from_ptr malloc_create_zone; do AL="$AL -Wl,-alias,_$n,_pear_$n"; done
-cc -arch x86_64 -w -I"$M/include" -c "$S/interpose.c" -o "$W/interpose.o.x"
+cc -arch x86_64 -w -c "$S/interpose.c" -o "$W/interpose.o.x"
 cc -arch x86_64 -dynamiclib -install_name "$PL" -Wl,-undefined,dynamic_lookup $AL -o "$PL" "$W"/obj/*.o "$W/interpose.o.x"
 codesign -f -s - "$PL"
 nm -gUj "$PL" | grep -c '^_pear_' || true
