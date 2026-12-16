@@ -12,12 +12,6 @@
 /* Built once for each library of the split layout: PEAR_KERNEL, PEAR_PLATFORM, PEAR_C, PEAR_MALLOC, PEAR_INFO */
 
 #ifdef PEAR_KERNEL
-/* vouchers (libdispatch's side of them) do not exist */
-int voucher_mach_msg_set(void *m) { (void)m; return 0; }
-void voucher_mach_msg_revert(void *s) { (void)s; }
-void *voucher_mach_msg_adopt(void *m) { (void)m; return 0; }
-int voucher_mach_msg_fill_aux_supported(void) { return 0; }
-unsigned voucher_mach_msg_fill_aux(void *a, unsigned n) { (void)a; (void)n; return 0; }
 /* one image holds no table of string functions for the kernel library */
 void __libkernel_platform_init(const void *f) { (void)f; }
 
