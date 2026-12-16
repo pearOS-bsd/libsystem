@@ -27,7 +27,7 @@ echo "exports of Apple's list present: $(sort -u "$R/exports/libsystem_malloc.ex
 cc -arch x86_64 -w -O0 -o "$OUT/malloc_test" "$R/test/malloc_test.c"
 "$OUT/malloc_test" who | tee "$OUT/who-apple.txt"
 DYLD_LIBRARY_PATH="$OUT/usr/lib/system" "$OUT/malloc_test" who | tee "$OUT/who-ours.txt"
-grep -q "malloc from $L" "$OUT/who-ours.txt" || { echo "FAIL: our libsystem_malloc was not loaded"; exit 1; }
+grep -q "malloc from $L" "$OUT/who-ours.txt" || { echo "FAIL: our libsystem_malloc was not loaded"; DYLD_PRINT_LIBRARIES=1 DYLD_LIBRARY_PATH="$OUT/usr/lib/system" "$OUT/malloc_test" who 2>&1 | grep -i -e malloc -e "libSystem" | head; exit 1; }
 "$OUT/malloc_test" > "$OUT/apple.txt"
 DYLD_LIBRARY_PATH="$OUT/usr/lib/system" "$OUT/malloc_test" > "$OUT/ours.txt" || { echo "ours crashed after $(wc -l < "$OUT/ours.txt") lines"; exit 1; }
 cat "$OUT/ours.txt" | head -60
