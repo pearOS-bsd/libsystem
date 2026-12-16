@@ -6,6 +6,7 @@
  */
 #pragma once
 #include <xpc/xpc.h>
+#include <stdio.h>
 #include <sys/param.h>
 #include <sys/mman.h>
 

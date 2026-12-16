@@ -7,8 +7,13 @@ set -e
 S=$(cd "$(dirname "$0")" && pwd); R=$(cd "$S/../.." && pwd); OUT=${1:?usage: $0 OUT}; mkdir -p "$OUT/usr/lib/system"; OUT=$(cd "$OUT" && pwd); W=$OUT/work; mkdir -p "$W/obj"
 [ -d "$W/Libinfo" ] || git clone -q --depth 1 https://github.com/apple-oss-distributions/Libinfo "$W/Libinfo"
 [ -d "$W/dyld" ] || git clone -q --depth 1 https://github.com/apple-oss-distributions/dyld "$W/dyld"
+# private headers of other Apple projects, read at build time only (nothing is copied into this repository): libdispatch's private/, xnu's net/netsrc.h, libplatform's os/variant_private.h
+[ -d "$W/libdispatch" ] || git clone -q --depth 1 https://github.com/apple-oss-distributions/libdispatch "$W/libdispatch"
+mkdir -p "$W/inc/dispatch" "$W/inc/net" "$W/inc/os"; cp "$W"/libdispatch/private/*.h "$W/inc/dispatch/"
+[ -f "$W/inc/net/netsrc.h" ] || curl -fsSL -o "$W/inc/net/netsrc.h" https://raw.githubusercontent.com/apple-oss-distributions/xnu/main/bsd/net/netsrc.h
+[ -f "$W/inc/os/variant_private.h" ] || curl -fsSL -o "$W/inc/os/variant_private.h" https://raw.githubusercontent.com/apple-oss-distributions/libplatform/main/private/os/variant_private.h
 I=$W/Libinfo; L=$OUT/usr/lib/system/libsystem_info.dylib
-FL="-arch x86_64 -O2 -w -DDS_AVAILABLE -D__APPLE_USE_RFC_3542 -I$R/src/libsystem/include -I$I/Libinfo -I$I/lookup.subproj -I$I/gen.subproj -I$I/membership.subproj -I$I/rpc.subproj -I$W/dyld/include"
+FL="-arch x86_64 -O2 -w -DDS_AVAILABLE -include $S/compat.h -I$R/src/libsystem/include -I$W/inc -I$I/Libinfo -I$I/lookup.subproj -I$I/gen.subproj -I$I/membership.subproj -I$I/rpc.subproj -idirafter $W/dyld/include"
 : > "$W/failed.txt"
 # (the mDNS module needs libsystem_dnssd's headers and mDNSResponder: not built, a stub says there is no such module)
 for f in $I/lookup.subproj/*.c $I/gen.subproj/*.c $I/membership.subproj/*.c; do
@@ -26,7 +31,7 @@ install_name_tool -id /usr/lib/system/libsystem_info.dylib "$L"
 codesign -f -s - "$L"
 nm -gUj "$L" | sort -u > "$OUT/have"
 echo "exports of Apple's list present: $(sort -u "$R/exports/libsystem_info.exp" | comm -12 - "$OUT/have" | wc -l | tr -d ' ') of $(sort -u "$R/exports/libsystem_info.exp" | wc -l | tr -d ' ')"
-cc -arch x86_64 -w -o "$OUT/libinfo_test" "$R/test/libinfo_test.c" -I"$I/membership.subproj"
+cc -arch x86_64 -w -o "$OUT/libinfo_test" "$R/test/libinfo_test.c" -I"$I/membership.subproj" -include "$I/membership.subproj/membershipPriv.h"
 "$OUT/libinfo_test" who | tee "$OUT/who-apple.txt"
 DYLD_LIBRARY_PATH="$OUT/usr/lib/system" "$OUT/libinfo_test" who | tee "$OUT/who-ours.txt"
 grep -q "getpwnam from $L" "$OUT/who-ours.txt" || { echo "FAIL: our libsystem_info was not loaded"; exit 1; }
