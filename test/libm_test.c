@@ -47,8 +47,8 @@ float4 _simd_pow_f4(float4, float4), _simd_atan2_f4(float4, float4), _simd_fmod_
 double2 _simd_sin_d2(double2), _simd_cos_d2(double2), _simd_exp_d2(double2), _simd_log_d2(double2), _simd_tanh_d2(double2), _simd_round_d2(double2);
 float4 __sin_f4(float4), __cos_f4(float4);
 double2 __sin_d2(double2), __cos_d2(double2);
-float8 _simd_sin_f8(float8);
-double4 _simd_cos_d4(double4);
+__attribute__((target("avx"))) float8 _simd_sin_f8(float8);
+__attribute__((target("avx"))) double4 _simd_cos_d4(double4);
 float4x4 __invert_f4(float4x4);
 extern const float4x4 matrix_identity_float4x4;
 
@@ -62,7 +62,7 @@ __attribute__((target("avx"))) static void wide(void)
 
 int main(int argc, char **argv)
 {
-	if (argc > 1 && !strcmp(argv[1], "who")) { Dl_info d; volatile double (*f)(double) = (double (*)(double))sin; if (dladdr((void *)f, &d)) printf("sin from %s\n", d.dli_fname); return 0; }
+	if (argc > 1 && !strcmp(argv[1], "who")) { Dl_info d; double (*volatile f)(double) = sin; if (dladdr((void *)f, &d)) printf("sin from %s\n", d.dli_fname); return 0; }
 	inputs();
 	U(sin); U(cos); U(tan); U(asin); U(acos); U(atan); U(sinh); U(cosh); U(tanh); U(asinh); U(acosh); U(atanh);
 	U(exp); U(exp2); U(expm1); U(log); U(log2); U(log10); U(log1p); U(logb); U(sqrt); U(cbrt); U(fabs);
