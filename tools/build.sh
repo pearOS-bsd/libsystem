@@ -59,7 +59,9 @@ for d in mach/exc.defs mach/host_priv.defs mach/servers/netname.defs; do
 	n=$(basename $d .defs)
 	cc -E -x c -undef -D__MIGCOM__ -D__x86_64__ -D__LP64__ -DLIBSYSCALL_INTERFACE=1 -DMACH_KERNEL_PRIVATE=0 -nostdinc -I$I -I$X/osfmk -I$Y $Y/$d 2>/dev/null | (cd $B/mig && $W/build/mig/migcom -novouchers -header $n.h -user ${n}User.c -server ${n}Server.c -sheader ${n}_server.h) || exit 1
 done
-lib syscall "$YF -I$B/mig" $G/sys/*.s $Y/mach/mach_traps.s $Y/wrappers/*.s $Y/custom/*.s $Y/wrappers/unix03/*.c $B/legacy_select.c $B/legacy_getaudit.c $Y/wrappers/libproc/libproc.c $Y/wrappers/spawn/posix_spawn.c $(ls $Y/wrappers/cancelable/*.c | grep -v -e "-base.c") $(ls $Y/mach/*.c $Y/wrappers/*.c $Y/custom/*.c $Y/os/alloc_once.c $G/mig/*User.c $B/mig/*.c | grep -v -e "/mig/host_privServer.c" -e "/mig/netnameServer.c" -e "/gen/mig/excUser.c" -e "/gen/mig/host_privUser.c" -e "-base.c" -e exclaves -e _libc_funcptr -e _libc_weak_funcptr)
+# skywalk (os_packet, os_channel, os_nexus): xnu keeps the headers in subdirectories and installs them flat as <skywalk/...>
+mkdir -p $B/skyinc/skywalk; for d in $X/bsd/skywalk $X/bsd/skywalk/core $X/bsd/skywalk/packet $X/bsd/skywalk/channel $X/bsd/skywalk/nexus; do cp $d/*.h $B/skyinc/skywalk/ 2>/dev/null; done
+lib syscall "$YF -I$B/mig -I$B/skyinc" $G/sys/*.s $Y/mach/mach_traps.s $Y/wrappers/*.s $Y/custom/*.s $Y/wrappers/unix03/*.c $B/legacy_select.c $B/legacy_getaudit.c $Y/wrappers/libproc/libproc.c $Y/wrappers/libproc/proc_listpidspath.c $Y/wrappers/skywalk/*.c $Y/wrappers/skywalk/*.s $Y/os/log_data.c $Y/wrappers/spawn/posix_spawn.c $(ls $Y/wrappers/cancelable/*.c | grep -v -e "-base.c") $(ls $Y/mach/*.c $Y/wrappers/*.c $Y/custom/*.c $Y/os/alloc_once.c $G/mig/*User.c $B/mig/*.c | grep -v -e "/mig/host_privServer.c" -e "/mig/netnameServer.c" -e "/gen/mig/excUser.c" -e "/gen/mig/host_privUser.c" -e "-base.c" -e exclaves -e _libc_funcptr -e _libc_weak_funcptr)
 
 # pthread.c carries its own memset/bzero/memcpy for a libpthread that is a dylib of its own; here libplatform's are in the same image
 # and mach_init() calls _pthread_set_self(NULL) before __pthread_init, which only the dyld variant of the function accepts
