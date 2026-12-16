@@ -11,7 +11,7 @@ for p in libmalloc libplatform libpthread; do [ -d "$W/$p" ] || git clone -q --d
 M=$W/libmalloc; P=$W/libplatform; T=$W/libpthread; X=$W/xnu; L=$OUT/usr/lib/system/libsystem_malloc.dylib
 # dtrace makes the probe header on a Mac; with the SDK's tool it is the same file as in Apple's build
 (cd "$W/inc" && dtrace -h -s "$M/src/magmallocProvider.d" -o magmallocProvider.h)
-FL="-arch x86_64 -O2 -w -DPRIVATE=1 -DOS_ATOMIC_CONFIG_MEMORY_ORDER_DEPENDENCY=1 -DMALLOC_TARGET_DRIVERKIT=0 -I$W/inc -I$M/src -I$M/include -I$M/include/malloc -I$M/private -I$M/resolver -I$P/private -I$P/include -I$P/internal -I$T/private -I$X/libkern -I$X/libsyscall/wrappers -idirafter $W/dyld/include"
+FL="-arch x86_64 -O2 -w -D__API_AVAILABLE_PLATFORM_bridgeos(x)=bridgeos,introduced=x -D__API_UNAVAILABLE_PLATFORM_bridgeos=bridgeos,unavailable -DPRIVATE=1 -DOS_ATOMIC_CONFIG_MEMORY_ORDER_DEPENDENCY=1 -DMALLOC_TARGET_DRIVERKIT=0 -I$W/inc -I$M/src -I$M/include -I$M/include/malloc -I$M/private -I$M/resolver -I$P/private -I$P/include -I$P/internal -I$T/private -I$X/libkern -I$X/libsyscall/wrappers -idirafter $W/dyld/include"
 : > "$W/failed.txt"
 for f in $(ls "$M"/src/*.c | grep -v exclaves) "$M"/src/xzone_malloc/*.c; do
 	cc $FL -c "$f" -o "$W/obj/$(basename "$f").o" 2> "$W/obj/$(basename "$f").err" || { echo "$f" >> "$W/failed.txt"; grep -m3 error: "$W/obj/$(basename "$f").err"; }
