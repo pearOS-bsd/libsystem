@@ -6,7 +6,7 @@ The system C library layer (what `/usr/lib/libSystem.B.dylib` is made of): `libs
 
 | library | exported / Apple's |
 |---|---|
-| libsystem_kernel | 1365 / 1581 (the rest: exclaves, nexus/channel networking, `host_priv` MIG, `exc_server`, work intervals, zone/reclaim debugging) |
+| libsystem_kernel | 1365 / 1581 (the rest: exclaves, nexus/channel networking, work intervals, `proc_listpidspath`, the kernel version strings, zone/reclaim debugging) |
 | libsystem_platform | 181 / 192 |
 | libsystem_pthread | 200 / 209 |
 | libsystem_malloc | 118 / 118 |
