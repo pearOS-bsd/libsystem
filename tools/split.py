@@ -10,7 +10,7 @@ import glob, os, subprocess, sys
 ld, nm, out, work, exports = sys.argv[1:6]
 dyldin = sys.argv[6:]		# libdyld.dylib is linked from these (its own parts, and libdsup.a on demand)
 S = os.path.join(work, 'split')
-LIBS = ['libsystem_kernel', 'libsystem_platform', 'libsystem_pthread', 'libsystem_malloc', 'libsystem_c', 'libsystem_blocks', 'libsystem_info']
+LIBS = ['libsystem_kernel', 'libsystem_platform', 'libsystem_pthread', 'libsystem_malloc', 'libsystem_c', 'libsystem_blocks', 'libsystem_info', 'libsystem_m']
 LINKER = ('___dso_handle', 'dyld_stub_binder', '__mh_dylib_header')
 
 def symbols(path):
@@ -87,6 +87,12 @@ for s in dyldund:
             break
 for s in sorted(dyldund - set().union(*defined.values()) - set(LINKER)):
     print('libdyld needs, nothing has:', s)
+alias = {}   # l: [(original, alias)]: Apple's -alias_list (WORK/split/<library>.alias); an alias is exported when its original is defined
+for l in LIBS:
+    f = os.path.join(S, l + '.alias')
+    alias[l] = [tuple(x.split()) for x in open(f)] if os.path.exists(f) else []
+    alias[l] = [(o, a) for o, a in alias[l] if o in defined[l] and a not in defined[l]]
+    exp[l] |= {a for _, a in alias[l]}
 for l in LIBS:
     open(os.path.join(S, l + '.list'), 'w').write(''.join(s + '\n' for s in sorted(exp[l])))
 
@@ -96,7 +102,7 @@ def path(l):
 def link(l, siblings, final):
     cmd = [ld, '-arch', 'x86_64', '-platform_version', 'macos', '14.0', '14.0', '-dylib', '--error-limit=0',
            '-install_name', '/usr/lib/system/%s.dylib' % l, '-compatibility_version', '1', '-o', path(l),
-           '-exported_symbols_list', os.path.join(S, l + '.list'), '-undefined', 'dynamic_lookup'] + sorted(objs[l]) + siblings
+           '-exported_symbols_list', os.path.join(S, l + '.list'), '-undefined', 'dynamic_lookup'] + [x for o, a in alias[l] for x in ('-alias', o, a)] + sorted(objs[l]) + siblings
     p = subprocess.run(cmd, capture_output=True, text=True)
     if p.returncode:
         sys.exit('link %s failed:\n%s' % (l, p.stderr[-3000:]))

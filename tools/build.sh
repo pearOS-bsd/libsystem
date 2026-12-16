@@ -149,6 +149,7 @@ for l in kernel platform c malloc info; do
 done
 cp $B/init.o $S/libSystem.B/
 cp $W/dyld-obj/pear_digest.o $W/dyld-obj/pear_sha1.o $W/dyld-obj/pear_sha256c.o $W/dyld-obj/pear_sha512c.o $S/libsystem_malloc/
+sh $R/tools/build-m.sh $W || exit 1
 python3 $R/tools/split.py $LD $NM $OUT $B $R/exports $B/libdyld/*.o $B/libdsup.a || exit 1
 cp $W/dyld-obj/dyld $OUT/usr/lib/dyld; chmod 755 $OUT/usr/lib/dyld
 echo "built: $(ls $OUT/usr/lib/system | wc -l | tr -d ' ') libraries under usr/lib/system"
