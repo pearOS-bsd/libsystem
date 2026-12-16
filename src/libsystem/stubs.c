@@ -25,6 +25,9 @@ int mach_vm_reclaim_query_state(void) { return NS; }
 int mach_vm_reclaim_is_reusable(int s) { (void)s; return 0; }
 int mach_vm_reclaim_update_kernel_accounting(void *a) { (void)a; return NS; }
 
+/* host_priv.defs is generated with the prefix r_ (the MIG routines of the privileged host port); the kernel library exports the plain name */
+extern int r_host_reboot(unsigned host_priv, int options);
+int host_reboot(unsigned host_priv, int options) { return r_host_reboot(host_priv, options); }
 /* vouchers (libdispatch's side of them) do not exist */
 int voucher_mach_msg_set(void *m) { (void)m; return 0; }
 void voucher_mach_msg_revert(void *s) { (void)s; }
@@ -83,11 +86,6 @@ uint32_t notify_post(const char *name) { (void)name; return 1000000 /* NOTIFY_ST
 /* launchd's bootstrap_parent() (liblaunch) is not there: daemon() keeps the bootstrap port it has */
 int bootstrap_parent(unsigned port, unsigned *parent) { (void)port; (void)parent; return 1102 /* BOOTSTRAP_NOT_PRIVILEGED */; }
 
-/* from Libm, not built yet */
-int __fpclassifyd(double d) { return __builtin_fpclassify(1 /* FP_NAN */, 2 /* FP_INFINITE */, 4 /* FP_NORMAL */, 5 /* FP_SUBNORMAL */, 3 /* FP_ZERO */, d); }
-int __fpclassify(long double d) { return __builtin_fpclassify(1, 2, 4, 5, 3, d); }
-/* used by strtod: rounded through the x87 extended format, not exactly the fused result in every case */
-double fma(double a, double b, double c) { return (double)((long double)a * b + c); }
 
 /* libc++'s assertion handler (libdyld is C++, there is no libc++ in this build) */
 void pear_verbose_abort(const char *f, ...) __asm__("__ZNSt3__122__libcpp_verbose_abortEPKcz");
