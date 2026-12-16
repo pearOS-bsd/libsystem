@@ -15,6 +15,7 @@
 #include <regex.h>
 #include <glob.h>
 #include <spawn.h>
+#include <math.h>
 /* the header tree of the build has no <spawn.h> with the functions */
 extern int posix_spawn(pid_t *, const char *, const void *, const void *, char *const [], char *const []);
 #include <uuid/uuid.h>
@@ -90,18 +91,28 @@ int main(int argc, char **argv)
 	DIR *d = opendir("/usr/lib/system"); struct dirent *de; int libs = 0;
 	while (d && (de = readdir(d))) libs += strstr(de->d_name, ".dylib") != NULL;
 	if (d) closedir(d);
-	CHECK("opendir/readdir$INODE64", libs == 8);
+	CHECK("opendir/readdir$INODE64", libs == 9);
 	regex_t re; regmatch_t rm[2];
 	CHECK("regcomp/regexec", regcomp(&re, "pe(a+)r", REG_EXTENDED) == 0 && regexec(&re, "a peaar", 2, rm, 0) == 0 && rm[1].rm_eo - rm[1].rm_so == 2);
 	glob_t gl;
-	CHECK("glob", glob("/usr/lib/system/libsystem_[cm]*.dylib", 0, NULL, &gl) == 0 && gl.gl_pathc == 2);
+	CHECK("glob", glob("/usr/lib/system/libsystem_[cm]*.dylib", 0, NULL, &gl) == 0 && gl.gl_pathc == 3);
 	uuid_t u; uuid_string_t us, us2; uuid_generate(u); uuid_unparse(u, us);
 	CHECK("uuid", uuid_parse(us, u) == 0 && (uuid_unparse(u, us2), !strcmp(us, us2)));
 	struct in_addr ia;
 	CHECK("inet_pton", inet_pton(AF_INET, "10.1.2.3", &ia) == 1 && ntohl(ia.s_addr) == 0x0a010203);
 	time_t before = time(NULL);
-	/* not sleep(): it asks for the time left, and nanosleep() then calls clock_get_time(), which darwinator does not answer yet */
 	CHECK("usleep", usleep(1100000) == 0 && time(NULL) > before);
+	/* sleep() asks for the time left: nanosleep() calls clock_get_time() on the clock service (darwinator answers it since the clock MIG) */
+	struct timespec t0, t1; clock_gettime(CLOCK_MONOTONIC, &t0);
+	CHECK("sleep", sleep(1) == 0 && (clock_gettime(CLOCK_MONOTONIC, &t1), (t1.tv_sec - t0.tv_sec) * 1000 + (t1.tv_nsec - t0.tv_nsec) / 1000000 >= 990));
+	struct timespec rq = { 0, 50000000 }, rm2; CHECK("nanosleep", nanosleep(&rq, &rm2) == 0);
+	/* libsystem_m: Apple's Libm, built from source */
+	volatile double two = 2.0, half = 0.5, e25 = 2.5;
+	CHECK("split: sin from libsystem_m", from((void *)sin, "libsystem_m"));
+	CHECK("libm: sqrt, pow, exp, log", sqrt(two) == 1.4142135623730951 && pow(two, 10) == 1024.0 && exp(0) == 1.0 && log(1) == 0 && fabs(log(two) - 0.6931471805599453) < 1e-15);
+	CHECK("libm: sin, cos, atan2", fabs(sin(half) - 0.479425538604203) < 1e-15 && fabs(cos(half) - 0.8775825618903728) < 1e-15 && fabs(atan2(1, 1) * 4 - 3.141592653589793) < 1e-15);
+	CHECK("libm: nearbyint (comm page capability word)", nearbyint(e25) == 2.0 && nearbyint(-e25) == -2.0 && rint(3.5) == 4.0 && floor(-e25) == -3.0 && ceil(e25) == 3.0);
+	CHECK("libm: fma, fpclassify, frexp", fma(two, two, 1) == 5.0 && fpclassify(0.0) == FP_ZERO && fpclassify(1e-310) == FP_SUBNORMAL && ({ int ex; double m = frexp(8.0, &ex); m == 0.5 && ex == 4; }));
 	/* Libinfo, on the files run.sh puts in ROOT/etc */
 	struct passwd *pw = getpwnam("pear");
 	CHECK("getpwnam (Libinfo, /etc)", pw && pw->pw_uid == 501 && !strcmp(pw->pw_dir, "/Users/pear"));

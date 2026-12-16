@@ -25,6 +25,9 @@ int mach_vm_reclaim_query_state(void) { return NS; }
 int mach_vm_reclaim_is_reusable(int s) { (void)s; return 0; }
 int mach_vm_reclaim_update_kernel_accounting(void *a) { (void)a; return NS; }
 
+/* host_priv.defs is generated with the prefix r_ (the MIG routines of the privileged host port); the kernel library exports the plain name */
+extern int r_host_reboot(unsigned host_priv, int options);
+int host_reboot(unsigned host_priv, int options) { return r_host_reboot(host_priv, options); }
 /* vouchers (libdispatch's side of them) do not exist */
 int voucher_mach_msg_set(void *m) { (void)m; return 0; }
 void voucher_mach_msg_revert(void *s) { (void)s; }
@@ -104,11 +107,6 @@ uint32_t notify_post(const char *name) { (void)name; return 1000000 /* NOTIFY_ST
 /* launchd's bootstrap_parent() (liblaunch) is not there: daemon() keeps the bootstrap port it has */
 int bootstrap_parent(unsigned port, unsigned *parent) { (void)port; (void)parent; return 1102 /* BOOTSTRAP_NOT_PRIVILEGED */; }
 
-/* from Libm, not built yet */
-int __fpclassifyd(double d) { return __builtin_fpclassify(1 /* FP_NAN */, 2 /* FP_INFINITE */, 4 /* FP_NORMAL */, 5 /* FP_SUBNORMAL */, 3 /* FP_ZERO */, d); }
-int __fpclassify(long double d) { return __builtin_fpclassify(1, 2, 4, 5, 3, d); }
-/* used by strtod: rounded through the x87 extended format, not exactly the fused result in every case */
-double fma(double a, double b, double c) { return (double)((long double)a * b + c); }
 
 /* libc++'s assertion handler (libdyld is C++, there is no libc++ in this build) */
 void pear_verbose_abort(const char *f, ...) __asm__("__ZNSt3__122__libcpp_verbose_abortEPKcz");
@@ -119,11 +117,15 @@ const void *pear_no_introspection(void) { return 0; }
 #endif
 
 #ifdef PEAR_INFO
-/* Libinfo's modules that need XPC (opendirectoryd, mDNSResponder) are not built: Libinfo's own search module goes on to the files of /etc */
-void *si_module_static_ds(void) { return 0; }
+/* Libinfo's mDNS module needs libsystem_dnssd and mDNSResponder (not ours yet): no such module, Libinfo's search module goes on to the other modules.
+ * The ds, muser and darwin_directory modules (opendirectoryd over the XPC pipe) are built; they need libxpc, see tools/split.py */
 void *si_module_static_mdns(void) { return 0; }
-void *si_module_static_muser(void) { return 0; }
-void *si_module_static_darwin_directory(void) { return 0; }
+/* od_debug.c asks libsystem_darwin; a customer system has no internal security policies */
+int os_variant_allows_internal_security_policies(const char *subsystem) { (void)subsystem; return 0; }
+/* weak: if a root has no libxpc (tools/split.py leaves those modules out unless PEAR_EXTERNAL is set), Libinfo still links and goes on to the files */
+__attribute__((weak)) void *si_module_static_ds(void) { return 0; }
+__attribute__((weak)) void *si_module_static_muser(void) { return 0; }
+__attribute__((weak)) void *si_module_static_darwin_directory(void) { return 0; }
 /* notifyd's client and asl are not there: no change notifications (the files are read again), no log */
 uint32_t notify_register_check(const char *n, int *t) { (void)n; if (t) *t = -1; return 1000000; }
 uint32_t notify_check(int t, int *c) { (void)t; if (c) *c = 1; return 1000000; }
@@ -149,6 +151,5 @@ void dispatch_once(long *p, void *block) { dispatch_once_f(p, block, pear_call);
 void *dispatch_queue_create(const char *label, void *attr) { (void)label; (void)attr; return 0; }
 void *dispatch_queue_attr_make_with_qos_class(void *a, unsigned c, int p) { (void)a; (void)c; (void)p; return 0; }
 void dispatch_release(void *o) { (void)o; }
-int h_errno;
 void dispatch_async(void *queue, void *block) { (void)queue; pear_call(block); }
 #endif
