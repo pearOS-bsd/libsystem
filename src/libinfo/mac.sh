@@ -11,6 +11,7 @@ S=$(cd "$(dirname "$0")" && pwd); R=$(cd "$S/../.." && pwd); OUT=${1:?usage: $0 
 [ -d "$W/libdispatch" ] || git clone -q --depth 1 https://github.com/apple-oss-distributions/libdispatch "$W/libdispatch"
 mkdir -p "$W/inc/dispatch" "$W/inc/net" "$W/inc/os"; cp "$W"/libdispatch/private/*.h "$W/inc/dispatch/"
 [ -f "$W/inc/net/netsrc.h" ] || curl -fsSL -o "$W/inc/net/netsrc.h" https://raw.githubusercontent.com/apple-oss-distributions/xnu/main/bsd/net/netsrc.h
+[ -f "$W/inc/net/ntstat.h" ] || curl -fsSL -o "$W/inc/net/ntstat.h" https://raw.githubusercontent.com/apple-oss-distributions/xnu/main/bsd/net/ntstat.h
 [ -f "$W/inc/os/variant_private.h" ] || curl -fsSL -o "$W/inc/os/variant_private.h" https://raw.githubusercontent.com/apple-oss-distributions/Libc/main/os/variant_private.h
 I=$W/Libinfo; L=$OUT/usr/lib/system/libsystem_info.dylib
 FL="-arch x86_64 -O2 -w -DDS_AVAILABLE -include $S/compat.h -I$R/src/libsystem/include -I$W/inc -I$I/Libinfo -I$I/lookup.subproj -I$I/gen.subproj -I$I/membership.subproj -I$I/rpc.subproj -idirafter $W/dyld/include"
@@ -37,7 +38,7 @@ cc -arch x86_64 -w -o "$OUT/libinfo_test" "$R/test/libinfo_test.c" -I"$I/members
 DYLD_LIBRARY_PATH="$OUT/usr/lib/system" "$OUT/libinfo_test" who | tee "$OUT/who-ours.txt"
 grep -q "getpwnam from $L" "$OUT/who-ours.txt" || { echo "FAIL: our libsystem_info was not loaded"; exit 1; }
 "$OUT/libinfo_test" > "$OUT/apple.txt"
-DYLD_LIBRARY_PATH="$OUT/usr/lib/system" "$OUT/libinfo_test" > "$OUT/ours.txt"
+DYLD_LIBRARY_PATH="$OUT/usr/lib/system" "$OUT/libinfo_test" > "$OUT/ours.txt" || { echo "ours crashed after $(wc -l < "$OUT/ours.txt") lines"; DYLD_LIBRARY_PATH="$OUT/usr/lib/system" lldb -b -o run -o bt -o "image lookup -a \$pc" -- "$OUT/libinfo_test" 2>&1 | tail -25; exit 1; }
 cat "$OUT/ours.txt"
 diff "$OUT/apple.txt" "$OUT/ours.txt" && echo "identical: $(wc -l < "$OUT/ours.txt" | tr -d ' ') lines"
 echo PASS
