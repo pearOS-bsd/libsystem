@@ -34,7 +34,7 @@ NAMES="$*"
 for n in libmacho libsystem_collections libquarantine libcopyfile libsystem_notify libsystem_dnssd libsystem_sandbox libsystem_darwin libsystem_asl; do
 	[ -z "$NAMES" ] || case " $NAMES " in *" $n "*) ;; *) continue;; esac
 	case $n in
-	libmacho) build libmacho 1010 "-idirafter $W/cctools/include" $W/cctools/libmacho/arch.c $W/cctools/libmacho/getsecbyname.c $W/cctools/libmacho/getsegbyname.c $W/cctools/libmacho/slot_name.c $W/cctools/libmacho/swap.c $W/cctools/libmacho/get_end.c ;;
+	libmacho) build libmacho 1010 "-idirafter $W/cctools/include" $W/cctools/libmacho/arch.c $W/cctools/libmacho/getsecbyname.c $W/cctools/libmacho/getsegbyname.c $W/cctools/libmacho/slot_name.c $W/cctools/libmacho/swap.c $W/cctools/libmacho/get_end.c $W/cctools/libmacho/i386_swap.c ;;
 	libcopyfile) build libcopyfile 223 "-I$R/src/libsystem/include -I$W/copyfile -I$W/Libinfo/membership.subproj -I$W/libsystem-obj/inc -I$B/inc" $W/copyfile/copyfile.c $W/copyfile/xattr_flags.c ;;
 	libsystem_notify) sh $R/tools/notify.sh $D $W $OUT || echo "libsystem_notify: not built" ;;
 	libsystem_dnssd) M=$W/mDNSResponder/mDNSShared; build libsystem_dnssd 2881 "-I$M -I$W/mDNSResponder/mDNSCore -I$W/mDNSResponder/mDNSMacOSX -DMDNS_NO_STRICT=1 -DMDNS_DEBUGMSGS=0" $M/dnssd_clientstub.c $M/dnssd_clientlib.c $M/dnssd_errstring.c $M/dnssd_ipc.c ;;

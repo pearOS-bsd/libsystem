@@ -54,7 +54,7 @@ int main(int argc, char **argv)
 	const struct section_64 *s = getsectbynamefromheader_64(mh, "__TEXT", "__text"); printf("getsectbynamefromheader_64: %s align %u flags %x\n", s ? s->sectname : "none", s ? s->align : 0, s ? s->flags : 0);
 	s = getsectbynamefromheader_64(mh, "__DATA", "nonsense"); printf("missing section: %s\n", s ? "found" : "none");
 	unsigned long ssz = 0; uint8_t *seg = getsegmentdata(mh, "__TEXT", &ssz); printf("getsegmentdata __TEXT: %s size>0 %d page aligned %d\n", seg ? "found" : "none", ssz > 0, (ssz & 0xfff) == 0);
-	const struct segment_command_64 *sc = getsegbynamefromheader_64(mh, "__TEXT"); printf("getsegbynamefromheader_64: %s vmsize>0 %d\n", sc ? sc->segname : "none", sc && sc->vmsize > 0);
+	const struct segment_command *sc = getsegbyname("__TEXT"); printf("getsegbyname (32-bit segment of a 64-bit program): %s\n", sc ? "found" : "none");
 	printf("get_end/get_etext/get_edata ordered: %d\n", get_etext() <= get_edata() && get_edata() <= get_end());
 
 	/* the swap functions on made-up data: swap twice gives the original, and the swapped bytes are printed */

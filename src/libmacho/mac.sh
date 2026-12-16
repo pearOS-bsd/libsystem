@@ -9,7 +9,7 @@ W=$OUT/work; mkdir -p "$W"
 [ -d "$W/cctools" ] || git clone -q --depth 1 https://github.com/apple-oss-distributions/cctools "$W/cctools"
 L=$OUT/usr/lib/system/libmacho.dylib; C=$W/cctools
 cc -arch x86_64 -O2 -w -idirafter "$C/include" -I"$C/libmacho" -dynamiclib -install_name /usr/local/lib/libmacho.dylib -compatibility_version 1 -current_version 1010 \
-	-o "$L" "$C/libmacho/arch.c" "$C/libmacho/getsecbyname.c" "$C/libmacho/getsegbyname.c" "$C/libmacho/slot_name.c" "$C/libmacho/swap.c" "$C/libmacho/get_end.c" 2> "$OUT/build.err" || { head -30 "$OUT/build.err"; exit 1; }
+	-o "$L" "$C/libmacho/arch.c" "$C/libmacho/getsecbyname.c" "$C/libmacho/getsegbyname.c" "$C/libmacho/slot_name.c" "$C/libmacho/swap.c" "$C/libmacho/get_end.c" "$C/libmacho/i386_swap.c" 2> "$OUT/build.err" || { head -30 "$OUT/build.err"; exit 1; }
 install_name_tool -id /usr/lib/system/libmacho.dylib "$L"
 codesign -f -s - "$L"
 nm -gUj "$L" | sort -u > "$OUT/have"

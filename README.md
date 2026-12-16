@@ -29,7 +29,7 @@ The system C library layer (what `/usr/lib/libSystem.B.dylib` is made of): `libs
 | `libsystem_malloc.dylib` (118 of 118 exports) | `src/libmalloc/mac.sh OUT` | builds on macOS 15 and 26 with no object left out, but dyld keeps Apple's libsystem_malloc when `DYLD_LIBRARY_PATH` names ours: not replaced yet (job is `continue-on-error`) |
 | `libsystem_blocks.dylib` (19 of 19) | `src/libclosure/mac.sh OUT` | macOS 15 and 26: the Blocks test |
 | `libcopyfile.dylib` (11 of 11 exports) | `src/libcopyfile/mac.sh OUT` | macOS 15 and 26: copyfile(3) flags, recursive copies, xattrs, state callbacks, `xattr_flags` calls, outputs compared (job added in round 4) |
-| `libmacho.dylib` (121 exports, cctools) | `src/libmacho/mac.sh OUT` | macOS 15 and 26: arch table, fat arch choice, section lookups on the program's own header, the `swap_*` functions on made-up structures, outputs compared (job added in round 4) |
+| `libmacho.dylib` (90 of 90 exports, cctools) | `src/libmacho/mac.sh OUT` | macOS 15 and 26: arch table, fat arch choice, section lookups on the program's own header, the `swap_*` functions on made-up structures, outputs compared (job added in round 4) |
 | `libsystem_dnssd.dylib` (45 of 61 exports; the other 16, `DNSServiceAttr*` and the `*Ex` calls, are Apple additions not in the open source) | `src/libdnssd/mac.sh OUT`, FreeBSD: `tools/small-libs.sh` | macOS 15 and 26: TXT record calls, full names, a query for localhost, register + browse + resolve against the system's mDNSResponder, outputs compared (job added in round 4) |
 
 The data libiconv reads (`/usr/share/i18n`) is the system's.  `libSystem.B.dylib` itself cannot be replaced on a Mac: Apple's dyld calls Apple's initializer; it runs under our dyld and darwinator (`test/run.sh`).

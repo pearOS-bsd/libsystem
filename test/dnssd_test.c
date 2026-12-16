@@ -32,7 +32,7 @@ static void br_cb(DNSServiceRef r, DNSServiceFlags f, uint32_t ifi, DNSServiceEr
 static void res_cb(DNSServiceRef r, DNSServiceFlags f, uint32_t ifi, DNSServiceErrorType e, const char *full, const char *host, uint16_t port, uint16_t txtLen, const unsigned char *txt, void *c)
 {
 	if (e) return;
-	uint8_t vl = 0; const void *v = TXTRecordGetValuePtr(txtLen, "path", &vl);
+	uint8_t vl = 0; const void *v = TXTRecordGetValuePtr(txtLen, txt, "path", &vl);
 	printf("  resolved port %d txt count %d path=%.*s\n", ntohs(port), TXTRecordGetCount(txtLen, txt), v ? vl : 0, v ? (const char *)v : "");
 	resolve_done = 1;
 }

@@ -8,7 +8,11 @@ S=$(cd "$(dirname "$0")" && pwd); R=$(cd "$S/../.." && pwd); OUT=${1:?usage: $0 
 W=$OUT/work; mkdir -p "$W"
 [ -d "$W/copyfile" ] || git clone -q --depth 1 https://github.com/apple-oss-distributions/copyfile "$W/copyfile"
 L=$OUT/usr/lib/system/libcopyfile.dylib
-cc -arch x86_64 -O2 -w -I"$W/copyfile" -include sys/types.h -dynamiclib -install_name /usr/local/lib/libcopyfile.dylib -compatibility_version 1 -current_version 223 \
+# private headers that the public SDK lacks: xnu's <sys/fsctl.h> (read at build time, not kept), and the one libxpc call copyfile makes
+mkdir -p "$W/inc/System/sys" "$W/inc/xpc"
+[ -f "$W/inc/System/sys/fsctl.h" ] || curl -fsSL -o "$W/inc/System/sys/fsctl.h" https://raw.githubusercontent.com/apple-oss-distributions/xnu/main/bsd/sys/fsctl.h
+printf '#include <stdbool.h>\nbool _xpc_runtime_is_app_sandboxed(void);\n' > "$W/inc/xpc/private.h"
+cc -arch x86_64 -O2 -w -I"$W/copyfile" -I"$W/inc" -include sys/types.h -dynamiclib -install_name /usr/local/lib/libcopyfile.dylib -compatibility_version 1 -current_version 223 \
 	-o "$L" "$W/copyfile/copyfile.c" "$W/copyfile/xattr_flags.c" 2> "$OUT/build.err" || { head -30 "$OUT/build.err"; exit 1; }
 install_name_tool -id /usr/lib/system/libcopyfile.dylib "$L"
 codesign -f -s - "$L"
