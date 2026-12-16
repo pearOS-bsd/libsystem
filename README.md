@@ -2,11 +2,11 @@
 
 The system C library layer (what `/usr/lib/libSystem.B.dylib` is made of): `libsyscall` (system calls and Mach traps, the user side of `darwinator`), `Libc`, `Libm`, `libpthread`, `libplatform`, `libmalloc`, `libclosure`, `libinfo`, `copyfile`, `removefile`.
 
-**Status (2026-12-16, round 4): Apple's split layout, nine libraries.** `tools/build.sh DYLDREPO WORK OUT` (FreeBSD, llvm21) builds `dyld`, `/usr/lib/libSystem.B.dylib` (re-exporting) and eight libraries under `/usr/lib/system`; `test/run.sh WORK OUT` runs 45 checks under darwinator (47 with `PEAR_EXTERNAL=1`) with the dyld cache refused.  Coverage of the exports of macOS 26.7.2 (`exports/`, names only; a name is not proof of behaviour):
+**Status (2026-12-16, round 4): Apple's split layout, nine libraries.** `tools/build.sh DYLDREPO WORK OUT` (FreeBSD, llvm21) builds `dyld`, `/usr/lib/libSystem.B.dylib` (re-exporting) and eight libraries under `/usr/lib/system`; `test/run.sh WORK OUT` runs 46 checks under darwinator (48 with `PEAR_EXTERNAL=1`) with the dyld cache refused.  Coverage of the exports of macOS 26.7.2 (`exports/`, names only; a name is not proof of behaviour):
 
 | library | exported / Apple's |
 |---|---|
-| libsystem_kernel | 1338 / 1581 (the rest: exclaves, nexus/channel networking, `host_priv` MIG, `exc_server`, work intervals, zone/reclaim debugging) |
+| libsystem_kernel | 1365 / 1581 (the rest: exclaves, nexus/channel networking, `host_priv` MIG, `exc_server`, work intervals, zone/reclaim debugging) |
 | libsystem_platform | 181 / 192 |
 | libsystem_pthread | 200 / 209 |
 | libsystem_malloc | 118 / 118 |

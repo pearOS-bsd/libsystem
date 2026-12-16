@@ -25,9 +25,6 @@ int mach_vm_reclaim_query_state(void) { return NS; }
 int mach_vm_reclaim_is_reusable(int s) { (void)s; return 0; }
 int mach_vm_reclaim_update_kernel_accounting(void *a) { (void)a; return NS; }
 
-/* host_priv.defs is generated with the prefix r_ (the MIG routines of the privileged host port); the kernel library exports the plain name */
-extern int r_host_reboot(unsigned host_priv, int options);
-int host_reboot(unsigned host_priv, int options) { return r_host_reboot(host_priv, options); }
 /* vouchers (libdispatch's side of them) do not exist */
 int voucher_mach_msg_set(void *m) { (void)m; return 0; }
 void voucher_mach_msg_revert(void *s) { (void)s; }
@@ -37,12 +34,6 @@ unsigned voucher_mach_msg_fill_aux(void *a, unsigned n) { (void)a; (void)n; retu
 /* one image holds no table of string functions for the kernel library */
 void __libkernel_platform_init(const void *f) { (void)f; }
 
-/* the MIG routines of host_priv.defs are generated under the names r_host_get_special_port / r_host_set_special_port (dyld's migshim keeps
- * them apart from the kernel's own); Apple's libsystem_kernel exports the plain names */
-extern int r_host_get_special_port(unsigned host_priv, int node, int which, unsigned *port);
-extern int r_host_set_special_port(unsigned host_priv, int which, unsigned port);
-int host_get_special_port(unsigned host_priv, int node, int which, unsigned *port) { return r_host_get_special_port(host_priv, node, which, port); }
-int host_set_special_port(unsigned host_priv, int which, unsigned port) { return r_host_set_special_port(host_priv, which, port); }
 /* mach/error_codes.c needs IOKit's headers: mach_error_string has no texts */
 char _mach_errors[64 * 1024];
 #endif

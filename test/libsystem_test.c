@@ -27,6 +27,16 @@ extern int posix_spawn(pid_t *, const char *, const void *, const void *, char *
 #include <netdb.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
+#include <mach/mach.h>
+#include <mach/exc.h>
+#include <mach/mach_error.h>
+#include <mach/message.h>
+extern boolean_t exc_server(mach_msg_header_t *, mach_msg_header_t *);
+extern kern_return_t host_get_exception_ports(host_priv_t, exception_mask_t, exception_mask_t *, mach_msg_type_number_t *, mach_port_t *, exception_behavior_t *, thread_state_flavor_t *);
+static int exc_seen; static exception_type_t exc_type; static exception_data_type_t exc_code0;
+/* found by exc_server through dlsym(RTLD_DEFAULT, "catch_exception_raise"), as in Apple's exc_catcher.c */
+kern_return_t catch_exception_raise(mach_port_t p, mach_port_t t, mach_port_t k, exception_type_t e, exception_data_t c, mach_msg_type_number_t n)
+{ exc_seen = 1; exc_type = e; exc_code0 = n ? c[0] : -1; return KERN_SUCCESS; }
 
 static int failed;
 #define CHECK(name, c) do { int res_ = !!(c); printf("%-4s %s\n", res_ ? "ok" : "FAIL", name); fflush(stdout); failed += !res_; } while (0)
@@ -164,6 +174,21 @@ int main(int argc, char **argv)
 	    !strcmp(h, "10.1.2.3") && !strcmp(sv, "80"));
 	pid_t sp; char *av[] = { argv[0], "child", NULL }, *ev[] = { NULL }; st = 0;
 	CHECK("posix_spawn", posix_spawn(&sp, argv[0], NULL, NULL, av, ev) == 0 && waitpid(sp, &st, 0) == sp && WEXITSTATUS(st) == 9);
+	{	/* exc_server (MIG server of exc.defs, libsystem_kernel) dispatches a crafted exception_raise request to catch_exception_raise */
+		struct { mach_msg_header_t h; mach_msg_body_t b; mach_msg_port_descriptor_t th, tk; NDR_record_t ndr; exception_type_t ex; mach_msg_type_number_t cn; exception_data_type_t code[2]; } rq;
+		union { mach_msg_header_t h; char pad[256]; } rp;
+		memset(&rq, 0, sizeof rq); memset(&rp, 0, sizeof rp);
+		rq.h.msgh_bits = MACH_MSGH_BITS_COMPLEX | MACH_MSGH_BITS(MACH_MSG_TYPE_COPY_SEND, MACH_MSG_TYPE_MAKE_SEND_ONCE);
+		rq.h.msgh_size = sizeof rq; rq.h.msgh_id = 2401; rq.b.msgh_descriptor_count = 2;
+		rq.th.name = 0x103; rq.th.disposition = MACH_MSG_TYPE_MOVE_SEND; rq.th.type = MACH_MSG_PORT_DESCRIPTOR;
+		rq.tk.name = 0x203; rq.tk.disposition = MACH_MSG_TYPE_MOVE_SEND; rq.tk.type = MACH_MSG_PORT_DESCRIPTOR;
+		rq.ndr = NDR_record; rq.ex = EXC_BAD_ACCESS; rq.cn = 2; rq.code[0] = 77; rq.code[1] = 5;
+		boolean_t ok = exc_server(&rq.h, &rp.h);
+		CHECK("exc_server dispatches exception_raise", ok && exc_seen && exc_type == EXC_BAD_ACCESS && exc_code0 == 77 && rp.h.msgh_id == 2501);
+		boolean_t bad = exc_server(&(mach_msg_header_t){ .msgh_size = sizeof(mach_msg_header_t), .msgh_id = 9999 }, &rp.h);
+		CHECK("exc_server refuses an unknown id", !bad);
+		CHECK("host_get_exception_ports is exported", (void *)host_get_exception_ports != NULL);
+	}
 	printf("%d check(s) failed\n", failed);
 	return failed;
 }

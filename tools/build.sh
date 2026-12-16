@@ -5,6 +5,7 @@
 #   DYLDREPO: pearOS-bsd/dyld; WORK: the sources and header tree of dyld/tools/sdk/build-dyld.sh (it is run when WORK has no dyld yet);
 #   OUT: a root directory that gets usr/lib/dyld, usr/lib/libSystem.B.dylib, usr/lib/system/libdyld.dylib
 R=$(cd "$(dirname "$0")/.." && pwd); D=$(cd "$1" && pwd) || exit 1; W=$2; OUT=$3
+case $W in /*) ;; *) W=$PWD/$W ;; esac
 [ -n "$OUT" ] || { echo "usage: $0 DYLDREPO WORK OUT"; exit 1; }
 [ -f $W/dyld-obj/dyld ] || sh $D/tools/sdk/build-dyld.sh $W || exit 1
 # one source dyld does not need: Libsystem (init order, alloc_once_private.h)
@@ -51,7 +52,14 @@ YF="-I$Y/wrappers/string -I$G/include -I$Y/os -I$Y/wrappers/spawn -I$G/include/m
 # (made here: the flags of a file are found by its name, and these two need __DARWIN_UNIX03=0 (set before <sys/cdefs.h> is read by the prelude) where the files of the same name in cancelable/ do not)
 for f in select getaudit; do printf '#include "%s/wrappers/legacy/%s.c"\n' $Y $f > $B/legacy_$f.c; echo "legacy_$f.c -D__DARWIN_UNIX03=0 -D__DARWIN_VERS_1050=0" >> $B/flags; done
 # legacy/select.c and legacy/getaudit.c: the plain _select, _pselect, _getaudit, _setaudit that Apple exports besides the $1050 / $DARWIN_EXTSN names
-lib syscall "$YF" $G/sys/*.s $Y/mach/mach_traps.s $Y/wrappers/*.s $Y/custom/*.s $Y/wrappers/unix03/*.c $B/legacy_select.c $B/legacy_getaudit.c $Y/wrappers/libproc/libproc.c $Y/wrappers/spawn/posix_spawn.c $(ls $Y/wrappers/cancelable/*.c | grep -v -e "-base.c") $(ls $Y/mach/*.c $Y/wrappers/*.c $Y/custom/*.c $Y/os/alloc_once.c $G/mig/*User.c | grep -v -e "-base.c" -e exclaves -e _libc_funcptr -e _libc_weak_funcptr)
+# the MIG interfaces libsyscall builds as its own Xcode project does (exc.defs client and server with catch_ = internal_catch_, host_priv.defs without
+# KERNEL_USER, which would name the client routines r_*, and servers/netname.defs): made here with the migcom of WORK, not taken from the dyld tree
+mkdir -p $B/mig
+for d in mach/exc.defs mach/host_priv.defs mach/servers/netname.defs; do
+	n=$(basename $d .defs)
+	cc -E -x c -undef -D__MIGCOM__ -D__x86_64__ -D__LP64__ -DLIBSYSCALL_INTERFACE=1 -DMACH_KERNEL_PRIVATE=0 -nostdinc -I$I -I$X/osfmk -I$Y $Y/$d 2>/dev/null | (cd $B/mig && $W/build/mig/migcom -novouchers -header $n.h -user ${n}User.c -server ${n}Server.c -sheader ${n}_server.h) || exit 1
+done
+lib syscall "$YF -I$B/mig" $G/sys/*.s $Y/mach/mach_traps.s $Y/wrappers/*.s $Y/custom/*.s $Y/wrappers/unix03/*.c $B/legacy_select.c $B/legacy_getaudit.c $Y/wrappers/libproc/libproc.c $Y/wrappers/spawn/posix_spawn.c $(ls $Y/wrappers/cancelable/*.c | grep -v -e "-base.c") $(ls $Y/mach/*.c $Y/wrappers/*.c $Y/custom/*.c $Y/os/alloc_once.c $G/mig/*User.c $B/mig/*.c | grep -v -e "/mig/host_privServer.c" -e "/mig/netnameServer.c" -e "/gen/mig/excUser.c" -e "/gen/mig/host_privUser.c" -e "-base.c" -e exclaves -e _libc_funcptr -e _libc_weak_funcptr)
 
 # pthread.c carries its own memset/bzero/memcpy for a libpthread that is a dylib of its own; here libplatform's are in the same image
 # and mach_init() calls _pthread_set_self(NULL) before __pthread_init, which only the dyld variant of the function accepts
