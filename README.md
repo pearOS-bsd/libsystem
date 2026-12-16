@@ -6,7 +6,7 @@ The system C library layer (what `/usr/lib/libSystem.B.dylib` is made of): `libs
 
 | library | exported / Apple's |
 |---|---|
-| libsystem_kernel | 1365 / 1581 (the rest: exclaves, nexus/channel networking, work intervals, `proc_listpidspath`, the kernel version strings, zone/reclaim debugging) |
+| libsystem_kernel | 1558 / 1581 (the rest: `work_interval_instance_*` (18), the kernel version data, `register_uexc_handler`, `voucher_mach_msg_clear`, `__libkernel_voucher_init`, `os_log_coprocessor_*`; the exclaves, skywalk, vm_reclaim and zone wrappers are Apple's own libsyscall sources, built) |
 | libsystem_platform | 181 / 192 |
 | libsystem_pthread | 200 / 209 |
 | libsystem_malloc | 118 / 118 |
@@ -14,7 +14,7 @@ The system C library layer (what `/usr/lib/libSystem.B.dylib` is made of): `libs
 | libsystem_blocks | 19 / 19 |
 | libdyld | built from Apple's source, not counted |
 | libsystem_info | 388 / 431 (427 / 431 with `PEAR_EXTERNAL=1`; 431 / 431 when built on a Mac; the 4 left on FreeBSD are `_res_*`/`__res`, which ask mDNSResponder and need `dnsinfo`) |
-| libsystem_m | 828 / 846 (`tools/build-m.sh`, `src/libm`) |
+| libsystem_m | 846 / 846 (the simd predicates are ours, long double arithmetic, not Apple's exact one; `tools/build-m.sh`, `src/libm`) |
 
 `tools/split.py` puts every object in its library and leaves out only those that need a symbol nothing defines (`WORK/libsystem-obj/split/left-out.txt`: 27 objects by default, 5 with `PEAR_EXTERNAL=1`: arc4random.c wants corecrypto's `ccrng` (a stub answers from `getentropy`), 4 utmpx objects want asl's object API, which Apple's syslogd serves).  `src/libsystem/stubs.c` holds what says "not available" (os_log, asl, vouchers, vm reclaim, nano zone, notifyd) and what stands in for libdispatch in Libinfo.  Libinfo answers from the files of `/etc` through its own search and cache modules; its XPC modules (opendirectoryd, mDNSResponder) need libxpc and are not built, so there is no DNS and no `membership` API.  `sleep()` and an interrupted `nanosleep()` (remainder from `clock_get_time`) pass under darwinator.  Not in the pearOS image yet; on a Mac these libraries are part of the dyld cache and were not put in place of Apple's.
 
@@ -24,7 +24,7 @@ The system C library layer (what `/usr/lib/libSystem.B.dylib` is made of): `libs
 | `libiconv.2.dylib`, `libcharset.1.dylib`, 25 modules in `/usr/lib/i18n` | `src/libiconv/build.sh OUT` | macOS 26: the same 989 lines of output as Apple's, loaded with `DYLD_LIBRARY_PATH` |
 | `libresolv.9.dylib` (155 of 155 exports) | `src/libresolv/build.sh OUT` | macOS 15 and 26: the same 389 lines as Apple's, loaded with `DYLD_LIBRARY_PATH` |
 
-| `libsystem_m.dylib` (828 of 846 exports) | `src/libm/mac.sh OUT` | macOS 15 and 26: 21,904 results of 115 functions, 96.8 % bit for bit the same, all within 2 ulp (tgamma/lgamma: Apple's shipped code differs from the open source) |
+| `libsystem_m.dylib` (846 of 846 exports) | `src/libm/mac.sh OUT` | macOS 15 and 26: 21,904 results of 115 functions, 96.8 % bit for bit the same, all within 2 ulp (tgamma/lgamma: Apple's shipped code differs from the open source) |
 | `libsystem_info.dylib` (431 of 431 exports, no mDNS module) | `src/libinfo/mac.sh OUT` | macOS 15 and 26: 31 lines identical (passwd/group, `mbr_*` through the real opendirectoryd, getaddrinfo from the files) |
 | `libsystem_malloc.dylib` (118 of 118 exports) | `src/libmalloc/mac.sh OUT` | builds on macOS 15 and 26 with no object left out, but dyld keeps Apple's libsystem_malloc when `DYLD_LIBRARY_PATH` names ours: not replaced yet (job is `continue-on-error`) |
 | `libsystem_blocks.dylib` (19 of 19) | `src/libclosure/mac.sh OUT` | macOS 15 and 26: the Blocks test |
