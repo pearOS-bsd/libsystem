@@ -9,7 +9,7 @@ mkdir -p "$OUT/usr/lib/system"; OUT=$(cd "$OUT" && pwd); W=$OUT/work; mkdir -p "
 [ -d "$W/Libm" ] || git clone -q --depth 1 https://github.com/apple-oss-distributions/Libm "$W/Libm"
 LC_ALL=C sh "$R/tools/build-m.sh" "$W"
 cat "$W/libsystem-obj/m/failed.txt"; for f in $(cat "$W/libsystem-obj/m/failed.txt"); do grep -m3 error: "$W/libsystem-obj/m/$f"; done
-B=$W/libsystem-obj; L=$OUT/usr/lib/system/libsystem_m.dylib
+B=$W/libsystem-obj; L=$OUT/usr/lib/system/libsystem_m.dylib; OUT_TAIL=$(basename "$OUT")/usr/lib/system/libsystem_m.dylib
 # (an alias that an object defines itself, and one whose original is not here, are left out: split.py does the same)
 nm -gUj "$B"/split/libsystem_m/*.o 2>/dev/null | sort -u > "$B/defined.txt"
 ALIAS=$(while read o a; do grep -qx "$o" "$B/defined.txt" && ! grep -qx "$a" "$B/defined.txt" && printf ' -Wl,-alias,%s,%s' "$o" "$a"; done < "$B/split/libsystem_m.alias" || true)
@@ -25,7 +25,7 @@ cc -arch x86_64 -fno-builtin -w -O0 -o "$OUT/libm_test" "$R/test/libm_test.c"
 DYLD_LIBRARY_PATH="$OUT/usr/lib/system" "$OUT/libm_test" > "$OUT/ours.txt"
 "$OUT/libm_test" who | tee "$OUT/who-apple.txt"
 DYLD_LIBRARY_PATH="$OUT/usr/lib/system" "$OUT/libm_test" who | tee "$OUT/who-ours.txt"
-grep -q "sin from $L" "$OUT/who-ours.txt" || { echo "FAIL: our libsystem_m was not loaded"; exit 1; }
+! cmp -s "$OUT/who-apple.txt" "$OUT/who-ours.txt" && grep -q "sin from .*$OUT_TAIL" "$OUT/who-ours.txt" || { echo "FAIL: our libsystem_m was not loaded"; exit 1; }
 wc -l "$OUT/apple.txt" "$OUT/ours.txt"
 python3 "$R/test/ulpdiff.py" "$OUT/apple.txt" "$OUT/ours.txt" "$MAXULP"
 echo PASS

@@ -38,6 +38,7 @@ $NM -g -U -j $O/*.c.o $O/*.s.o 2>/dev/null | grep -v '^[^_]' | sort -u > $O/base
 for o in $O/*.legacy.o; do [ -z "$($NM -g -U -j $o | sort -u | comm -13 $O/base.syms -)" ] && rm $o; done
 $CC $FL -c $R/src/libm/extra.c -o $O/extra.c.o || exit 1
 $CC $FL -c $R/src/libm/matrix.c -o $O/matrix.c.o || exit 1
+$CC $FL -c $R/src/libm/predicates.c -o $O/predicates.c.o || exit 1
 # the vector functions: one object per register width (the wide ones need the CPU feature to be passed in ymm / zmm registers)
 $CC $FL -DSIMD_WIDTH=0 -c $R/src/libm/simd.c -o $O/simd0.c.o || exit 1
 $CC $FL -mavx -DSIMD_WIDTH=1 -c $R/src/libm/simd.c -o $O/simd1.c.o || exit 1
