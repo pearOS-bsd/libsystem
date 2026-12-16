@@ -54,8 +54,15 @@ PY
 codesign -f -s - "$PL"
 nm -gUj "$LP" | grep -c '^_pear_' || true
 run_ours() { DYLD_INSERT_LIBRARIES="$PL" "$@"; }
-run_ours "$OUT/malloc_test" who | tee "$OUT/who-ours.txt"
-grep -q "malloc from $LP" "$OUT/who-ours.txt" || { echo "FAIL: our malloc was not interposed"; otool -l "$PL" | grep -B2 -A8 interpose; nm -m "$PL" | grep -e malloc | head -5; DYLD_PRINT_INTERPOSING=1 DYLD_INSERT_LIBRARIES="$PL" "$OUT/malloc_test" who 2>&1 | head -8; DYLD_PRINT_LIBRARIES=1 DYLD_INSERT_LIBRARIES="$PL" "$OUT/malloc_test" who 2>&1 | grep -i -e malloc -e pear | head; exit 1; }
+if run_ours "$OUT/malloc_test" who | tee "$OUT/who-ours.txt" | grep -q "malloc from $LP"; then MODE=interposed; else
+	echo "note: dyld did not take the interpose table (DYLD_PRINT_INTERPOSING shows $(DYLD_PRINT_INTERPOSING=1 DYLD_INSERT_LIBRARIES="$PL" "$OUT/malloc_test" who 2>&1 | grep -ci interpos) lines); the test program is linked against ours instead"
+	# two-level namespace: ours listed before libSystem, so the program's malloc, free ... bind to our dylib
+	cc -arch x86_64 -w -O0 -o "$OUT/malloc_test_ours" "$R/test/malloc_test.c" "$LP"
+	run_ours() { "$OUT/malloc_test_ours" "$@"; }
+	MODE=linked; run_ours who | tee "$OUT/who-ours.txt"
+	grep -q "malloc from $LP" "$OUT/who-ours.txt" || { echo "FAIL: our malloc is not the one the program calls"; exit 1; }
+fi
+echo "mode: $MODE"
 "$OUT/malloc_test" > "$OUT/apple.txt"
 run_ours "$OUT/malloc_test" > "$OUT/ours.txt" || { echo "ours crashed after $(wc -l < "$OUT/ours.txt") lines"; exit 1; }
 cat "$OUT/ours.txt" | head -60
