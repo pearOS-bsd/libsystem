@@ -2,7 +2,7 @@ name: in place of Apple's (macOS)
 # builds our libraries on a Mac and runs the same test binary with Apple's and with ours (DYLD_LIBRARY_PATH)
 on:
   push:
-    paths: ['src/libclosure/**', 'src/libm/**', 'src/libinfo/**', 'test/libinfo_test.c', 'src/libsystem/include/**', 'tools/build-m.sh', 'test/libm_test.c', 'test/ulpdiff.py', 'src/libiconv/**', 'src/libresolv/**', 'upstream/libiconv/**', 'upstream/libresolv/**', 'exports/**', '.github/workflows/mac.yml']
+    paths: ['src/libclosure/**', 'src/libm/**', 'src/libmalloc/**', 'test/malloc_test.c', 'src/libinfo/**', 'test/libinfo_test.c', 'src/libsystem/include/**', 'tools/build-m.sh', 'test/libm_test.c', 'test/ulpdiff.py', 'src/libiconv/**', 'src/libresolv/**', 'upstream/libiconv/**', 'upstream/libresolv/**', 'exports/**', '.github/workflows/mac.yml']
   workflow_dispatch:
 jobs:
   libiconv:
@@ -61,3 +61,14 @@ jobs:
       - uses: actions/checkout@v4
       - name: our libsystem_info in place of Apple's (opendirectoryd, files), same program, answers compared
         run: sh src/libinfo/mac.sh "$RUNNER_TEMP/out"
+  libmalloc:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15-intel, macos-26-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: our libsystem_malloc in place of Apple's, same program, answers compared
+        run: sh src/libmalloc/mac.sh "$RUNNER_TEMP/out"
