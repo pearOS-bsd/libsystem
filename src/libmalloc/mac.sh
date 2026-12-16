@@ -36,7 +36,7 @@ codesign -f -s - "$PL"
 nm -gUj "$LP" | grep -c '^_pear_' || true
 run_ours() { DYLD_INSERT_LIBRARIES="$PL" "$@"; }
 run_ours "$OUT/malloc_test" who | tee "$OUT/who-ours.txt"
-grep -q "malloc from $LP" "$OUT/who-ours.txt" || { echo "FAIL: our malloc was not interposed"; DYLD_PRINT_LIBRARIES=1 DYLD_INSERT_LIBRARIES="$PL" "$OUT/malloc_test" who 2>&1 | grep -i -e malloc -e pear | head; exit 1; }
+grep -q "malloc from $LP" "$OUT/who-ours.txt" || { echo "FAIL: our malloc was not interposed"; otool -l "$PL" | grep -B2 -A8 interpose; nm -m "$PL" | grep -e malloc | head -5; DYLD_PRINT_INTERPOSING=1 DYLD_INSERT_LIBRARIES="$PL" "$OUT/malloc_test" who 2>&1 | head -8; DYLD_PRINT_LIBRARIES=1 DYLD_INSERT_LIBRARIES="$PL" "$OUT/malloc_test" who 2>&1 | grep -i -e malloc -e pear | head; exit 1; }
 "$OUT/malloc_test" > "$OUT/apple.txt"
 run_ours "$OUT/malloc_test" > "$OUT/ours.txt" || { echo "ours crashed after $(wc -l < "$OUT/ours.txt") lines"; exit 1; }
 cat "$OUT/ours.txt" | head -60
