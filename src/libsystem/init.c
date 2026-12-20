@@ -25,6 +25,7 @@ struct _libpthread_functions {
 
 extern void __libkernel_init(const struct _libkernel_functions *, const char *envp[], const char *apple[], const struct ProgramVars *);
 extern void __libplatform_init(void *, const char *envp[], const char *apple[], const struct ProgramVars *);
+extern void __no_overread_variant_setup(const char *envp[]);	/* src/libsystem/platform_extra.c: 26.7.2 calls it at the end of __libplatform_init */
 extern int __pthread_init(const struct _libpthread_functions *, const char *envp[], const char *apple[], const struct ProgramVars *);
 extern void __pthread_late_init(const char *envp[], const char *apple[], const struct ProgramVars *);
 extern void __malloc_init(const char *apple[]);
@@ -80,6 +81,7 @@ libSystem_initializer(int argc, const char *argv[], const char *envp[], const ch
 	(void)argc; (void)argv;
 	__libkernel_init(&kernel_funcs, envp, apple, vars);
 	__libplatform_init(NULL, envp, apple, vars);
+	__no_overread_variant_setup(envp);
 	__pthread_init(&pthread_funcs, envp, apple, vars);
 	_libc_initializer(&libc_funcs, envp, apple, vars);
 	__malloc_init(apple);

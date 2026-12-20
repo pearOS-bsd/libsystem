@@ -2,18 +2,18 @@
 
 The system C library layer (what `/usr/lib/libSystem.B.dylib` is made of): `libsyscall` (system calls and Mach traps, the user side of `darwinator`), `Libc`, `Libm`, `libpthread`, `libplatform`, `libmalloc`, `libclosure`, `libinfo`, `copyfile`, `removefile`.
 
-**Status (2026-12-16, round 4): Apple's split layout, nine libraries.** `tools/build.sh DYLDREPO WORK OUT` (FreeBSD, llvm21) builds `dyld`, `/usr/lib/libSystem.B.dylib` (re-exporting) and eight libraries under `/usr/lib/system`; `test/run.sh WORK OUT` runs 46 checks under darwinator (48 with `PEAR_EXTERNAL=1`) with the dyld cache refused.  Coverage of the exports of macOS 26.7.2 (`exports/`, names only; a name is not proof of behaviour):
+**Status (2026-12-20, round 5): Apple's split layout, nine libraries.** `tools/build.sh DYLDREPO WORK OUT` (FreeBSD, llvm21) builds `dyld`, `/usr/lib/libSystem.B.dylib` (re-exporting) and eight libraries under `/usr/lib/system`; `test/run.sh WORK OUT` runs 78 checks under darwinator (the work interval instances, version data, `register_uexc_handler`, the `_sse_np` functions, the `$NOCANCEL` pthread variants and `res_*` are in; on the lab VM the old `select()` check fails with the module loaded there, with the baseline build too) with the dyld cache refused.  Coverage of the exports of macOS 26.7.2 (`exports/`, names only; a name is not proof of behaviour):
 
 | library | exported / Apple's |
 |---|---|
-| libsystem_kernel | 1558 / 1581 (the rest: `work_interval_instance_*` (18), the kernel version data, `register_uexc_handler`, `voucher_mach_msg_clear`, `__libkernel_voucher_init`, `os_log_coprocessor_*`; the exclaves, skywalk, vm_reclaim and zone wrappers are Apple's own libsyscall sources, built) |
-| libsystem_platform | 181 / 192 |
-| libsystem_pthread | 200 / 209 |
+| libsystem_kernel | 1581 / 1581 (the `work_interval_instance_*` calls, the version data and `register_uexc_handler` are written from the 26.7.2 library, `src/libsystem/kernel_extra.c`, `kernel_uexc.s`; the exclaves, skywalk, vm_reclaim, zone and voucher wrappers are Apple's own libsyscall sources, built) |
+| libsystem_platform | 192 / 192 (`_os_lock_type_*` and `_ffsl` aliases of Apple's alias list; the `*_sse_np` string functions, `_fls` and `___no_overread_variant_setup` are ours, `src/libsystem/platform_extra.c`) |
+| libsystem_pthread | 209 / 209 (the `$NOCANCEL` variants and plain cancelable names as Apple builds `pthread_cancelable.c` twice; Apple's `pthread.aliases`; `_pthread_mutex_enable_legacy_mode` only sets a flag, `src/libsystem/pthread_extra.c`) |
 | libsystem_malloc | 118 / 118 |
 | libsystem_c | 1214 / 1360 (1255 with `PEAR_EXTERNAL=1`) |
 | libsystem_blocks | 19 / 19 |
 | libdyld | built from Apple's source, not counted |
-| libsystem_info | 388 / 431 (427 / 431 with `PEAR_EXTERNAL=1`; 431 / 431 when built on a Mac; the 4 left on FreeBSD are `_res_*`/`__res`, which ask mDNSResponder and need `dnsinfo`) |
+| libsystem_info | 392 / 431 (431 / 431 with `PEAR_EXTERNAL=1`; `res_init`, `res_query`, `res_search`, `_res` are Apple's `res_query.c`; without the mDNS module the two queries fail with `NO_RECOVERY`) |
 | libsystem_m | 846 / 846 (the simd predicates are ours, long double arithmetic, not Apple's exact one; `tools/build-m.sh`, `src/libm`) |
 
 `tools/split.py` puts every object in its library and leaves out only those that need a symbol nothing defines (`WORK/libsystem-obj/split/left-out.txt`: 27 objects by default, 5 with `PEAR_EXTERNAL=1`: arc4random.c wants corecrypto's `ccrng` (a stub answers from `getentropy`), 4 utmpx objects want asl's object API, which Apple's syslogd serves).  `src/libsystem/stubs.c` holds what says "not available" (os_log, asl, vouchers, vm reclaim, nano zone, notifyd) and what stands in for libdispatch in Libinfo.  Libinfo answers from the files of `/etc` through its own search and cache modules; its XPC modules (opendirectoryd, mDNSResponder) need libxpc and are not built, so there is no DNS and no `membership` API.  `sleep()` and an interrupted `nanosleep()` (remainder from `clock_get_time`) pass under darwinator.  Not in the pearOS image yet; on a Mac these libraries are part of the dyld cache and were not put in place of Apple's.
@@ -26,7 +26,7 @@ The system C library layer (what `/usr/lib/libSystem.B.dylib` is made of): `libs
 
 | `libsystem_m.dylib` (846 of 846 exports) | `src/libm/mac.sh OUT` | macOS 15 and 26: 21,904 results of 115 functions, 96.8 % bit for bit the same, all within 2 ulp (tgamma/lgamma: Apple's shipped code differs from the open source) |
 | `libsystem_info.dylib` (431 of 431 exports, no mDNS module) | `src/libinfo/mac.sh OUT` | macOS 15 and 26: 31 lines identical (passwd/group, `mbr_*` through the real opendirectoryd, getaddrinfo from the files) |
-| `libsystem_malloc.dylib` (118 of 118 exports) | `src/libmalloc/mac.sh OUT` | builds on macOS 15 and 26 with no object left out, but dyld keeps Apple's libsystem_malloc when `DYLD_LIBRARY_PATH` names ours: not replaced yet (job is `continue-on-error`) |
+| `libsystem_malloc.dylib` (118 of 118 exports) | `src/libmalloc/mac.sh OUT` | builds on macOS 15 and 26 with no object left out, but dyld keeps Apple's libsystem_malloc when `DYLD_LIBRARY_PATH` names ours: not replaced yet (job is `continue-on-error`).  Why (dyld source, `ProcessConfig::DyldCache::isOverridablePath`): on a customer cache only `libdispatch.dylib` can be replaced by a file on disk; a development cache lets every cache dylib be replaced except `libSystem.B`, `libsystem_secinit` and `libsystem_sandbox`.  `libsystem_malloc` is in no "never" list, it is simply not overridable on a customer cache |
 | `libsystem_blocks.dylib` (19 of 19) | `src/libclosure/mac.sh OUT` | macOS 15 and 26: the Blocks test |
 | `libcopyfile.dylib` (11 of 11 exports) | `src/libcopyfile/mac.sh OUT` | macOS 15 and 26: copyfile(3) flags, recursive copies, xattrs, state callbacks, `xattr_flags` calls, outputs compared (job added in round 4) |
 | `libmacho.dylib` (90 of 90 exports, cctools) | `src/libmacho/mac.sh OUT` | macOS 15 and 26: arch table, fat arch choice, section lookups on the program's own header, the `swap_*` functions on made-up structures, outputs compared (job added in round 4) |

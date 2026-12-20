@@ -34,4 +34,6 @@ jobs:
             sudo kldload "$PWD/darwinator/darwinator.ko"
             sh libsystem/tools/build.sh "$PWD/dyld" /tmp/oss /tmp/root > build.log 2>&1 || { tail -60 build.log; exit 1; }
             grep -E "^lib|^built" build.log
+            # export gap gate: libsystem_kernel, platform and pthread must export every name of macOS 26.7.2 (exports/*.exp)
+            awk '$1 ~ /^libsystem_(kernel|platform|pthread)$/ && $2 != $4 { print "export gap: " $0; bad = 1 } END { exit bad }' build.log
             sudo sh libsystem/test/run.sh /tmp/oss /tmp/root

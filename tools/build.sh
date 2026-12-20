@@ -39,6 +39,7 @@ CC1
 
 PF="-I$P/private -I$P/include -I$P/internal -I$P/src -I$P/src/os -I$P/src/os/resolver -DPRIVATE=1 -ffreestanding -include stdatomic.h"
 cp $W/Libsystem/alloc_once_private.h $B/inc/os/
+[ -d $W/mDNSResponder ] || git clone -q --depth 1 https://github.com/apple-oss-distributions/mDNSResponder $W/mDNSResponder || exit 1
 [ -d $W/Libnotify ] || git clone -q --depth 1 https://github.com/apple-oss-distributions/Libnotify $W/Libnotify || exit 1
 mkdir -p $B/inc/mach-o $B/inc/System/sys; cp $W/cctools/include/mach-o/getsect.h $B/inc/mach-o/
 cp $W/xnu/bsd/sys/fsctl.h $B/inc/System/sys/; cp $W/Libnotify/notify.h $W/Libnotify/notify_keys.h $B/inc/
@@ -66,12 +67,16 @@ done
 { sed -n '1,/^#include "strings.h"/p' $Y/wrappers/_libc_funcptr.c; echo '/*'; sed -n '/mach\/mach.h voucher_mach_msg API/,$p' $Y/wrappers/_libc_funcptr.c; } > $B/libc_voucher_funcptr.c
 # skywalk (os_packet, os_channel, os_nexus): xnu keeps the headers in subdirectories and installs them flat as <skywalk/...>
 mkdir -p $B/skyinc/skywalk; for d in $X/bsd/skywalk $X/bsd/skywalk/core $X/bsd/skywalk/packet $X/bsd/skywalk/channel $X/bsd/skywalk/nexus; do cp $d/*.h $B/skyinc/skywalk/ 2>/dev/null; done
-lib syscall "$YF -I$B/mig -I$B/skyinc" $G/sys/*.s $Y/mach/mach_traps.s $Y/wrappers/*.s $Y/custom/*.s $Y/wrappers/unix03/*.c $B/legacy_select.c $B/legacy_getaudit.c $Y/wrappers/libproc/libproc.c $Y/wrappers/libproc/proc_listpidspath.c $Y/wrappers/skywalk/*.c $Y/wrappers/skywalk/*.s $Y/os/log_data.c $Y/os/os_log_coprocessor.c $B/libc_voucher_funcptr.c $Y/wrappers/spawn/posix_spawn.c $(ls $Y/wrappers/cancelable/*.c | grep -v -e "-base.c") $(ls $Y/mach/*.c $Y/wrappers/*.c $Y/custom/*.c $Y/os/alloc_once.c $G/mig/*User.c $B/mig/*.c | grep -v -e "/mig/host_privServer.c" -e "/mig/mach_hostServer.c" -e "/mig/netnameServer.c" -e "/gen/mig/excUser.c" -e "/gen/mig/host_privUser.c" -e "/gen/mig/mach_hostUser.c" -e "-base.c" -e _libc_funcptr -e _libc_weak_funcptr)
+lib syscall "$YF -I$B/mig -I$B/skyinc" $G/sys/*.s $Y/mach/mach_traps.s $Y/wrappers/*.s $Y/custom/*.s $Y/wrappers/unix03/*.c $B/legacy_select.c $B/legacy_getaudit.c $Y/wrappers/libproc/libproc.c $Y/wrappers/libproc/proc_listpidspath.c $Y/wrappers/skywalk/*.c $Y/wrappers/skywalk/*.s $Y/os/log_data.c $Y/os/os_log_coprocessor.c $R/src/libsystem/kernel_uexc.s $R/src/libsystem/kernel_extra.c $B/libc_voucher_funcptr.c $Y/wrappers/spawn/posix_spawn.c $(ls $Y/wrappers/cancelable/*.c | grep -v -e "-base.c") $(ls $Y/mach/*.c $Y/wrappers/*.c $Y/custom/*.c $Y/os/alloc_once.c $G/mig/*User.c $B/mig/*.c | grep -v -e "/mig/host_privServer.c" -e "/mig/mach_hostServer.c" -e "/mig/netnameServer.c" -e "/gen/mig/excUser.c" -e "/gen/mig/host_privUser.c" -e "/gen/mig/mach_hostUser.c" -e "-base.c" -e _libc_funcptr -e _libc_weak_funcptr)
 
 # pthread.c carries its own memset/bzero/memcpy for a libpthread that is a dylib of its own; here libplatform's are in the same image
 # and mach_init() calls _pthread_set_self(NULL) before __pthread_init, which only the dyld variant of the function accepts
 sed -E -e 's/^(memset|bzero|memcpy)\(/pear_unused_\1(/' -e 's/^([[:space:]]*)_pthread_set_self_internal\(p\);$/\1if (!p) return; _pthread_set_self_internal(p);/' $T/src/pthread.c > $B/pthread.c
-lib pthread "-I$T/src -D_os_xbs_chrooted=0 -DVARIANT_STATIC=1 -I$D/src/include/shim -DPTHREAD_STACK_MIN=8192 -D__POSIX_LIB__ -DBSDTHREAD_CTL_WORKQ_ALLOW_KILL=0x1000 -D__PTHREAD_EXPOSE_INTERNALS__ -include $T/private/pthread/posix_sched.h -DVARIANT_NO_RESOLVERS=1 -DPRIVATE=1 -D__PTHREAD_BUILDING_PTHREAD__=1 -DPTHREAD_LAYOUT_SPI=1 -I$T/private -I$T/src -I$T/include -I$T/include/pthread -I$M/private -I$T -I$P/private -I$P/include -I$P/internal -I$P/src/os -I$P/src/os/resolver -I$G/include -I$Y/os -ffreestanding -include stdatomic.h" $(ls $T/src/*.c | grep -v "/pthread\.c$") $B/pthread.c $T/src/pthread_asm.s $T/src/resolver/*.c
+# libpthread builds pthread_cancelable.c twice: with __DARWIN_NON_CANCELABLE=1 (pthread_join$NOCANCEL, pthread_cond_wait$NOCANCEL, pthread_cond_timedwait$NOCANCEL, sigwait$NOCANCEL)
+# and as variants/pthread_cancelable_cancel.c (the plain names, cancelation points); the prelude has read <sys/cdefs.h> already, so the second one gets the macro on the command line
+printf '#include "%s/src/variants/pthread_cancelable_cancel.c"\n' $T > $B/pthread_cancelable_cancel.c
+echo "pthread_cancelable_cancel.c -U__DARWIN_NON_CANCELABLE -D__DARWIN_NON_CANCELABLE=0" >> $B/flags
+lib pthread "-D__DARWIN_NON_CANCELABLE=1 -I$T/src -D_os_xbs_chrooted=0 -DVARIANT_STATIC=1 -I$D/src/include/shim -DPTHREAD_STACK_MIN=8192 -D__POSIX_LIB__ -DBSDTHREAD_CTL_WORKQ_ALLOW_KILL=0x1000 -D__PTHREAD_EXPOSE_INTERNALS__ -include $T/private/pthread/posix_sched.h -DVARIANT_NO_RESOLVERS=1 -DPRIVATE=1 -D__PTHREAD_BUILDING_PTHREAD__=1 -DPTHREAD_LAYOUT_SPI=1 -I$T/private -I$T/src -I$T/include -I$T/include/pthread -I$M/private -I$T -I$P/private -I$P/include -I$P/internal -I$P/src/os -I$P/src/os/resolver -I$G/include -I$Y/os -ffreestanding -include stdatomic.h" $(ls $T/src/*.c | grep -v "/pthread\.c$") $B/pthread_cancelable_cancel.c $B/pthread.c $T/src/pthread_asm.s $T/src/resolver/*.c
 
 # Libinfo: <membership.h> is needed by Libc (acl_translate), the sources are libsystem_info (below)
 [ -d $W/Libinfo ] || git clone -q --depth 1 https://github.com/apple-oss-distributions/Libinfo $W/Libinfo || exit 1
@@ -134,12 +139,12 @@ lib malloc "-I$B/inc -include $R/src/libsystem/include/pear_libc.h -DPRIVATE=1 -
 # libsystem_info: Libinfo (the user, group, host and service databases)
 I_=$W/Libinfo
 mkdir -p $B/inc/dispatch; cp $W/libdispatch/private/*.h $B/inc/dispatch/
-# Apple installs the headers of rpc.subproj as <rpc/...> and those of nis.subproj as <rpcsvc/...>; res_query.c is left out (it asks mDNSResponder through <dns_sd.h>)
+# Apple installs the headers of rpc.subproj as <rpc/...> and those of nis.subproj as <rpcsvc/...>; res_query.c only needs <dns_sd.h> (mDNSResponder, a header) and asks the "mdns" module, which stubs.c leaves out: res_query and res_search then fail with NO_RECOVERY
 mkdir -p $B/inc/rpc $B/inc/rpcsvc; cp $I_/rpc.subproj/*.h $B/inc/rpc/; cp $I_/nis.subproj/*.h $B/inc/rpcsvc/; cp $I_/nis.subproj/yp_prot.h $B/inc/rpcsvc/yp.h
 # <rpcsvc/yp.h> and <rpcsvc/yppasswd.h> of Apple's SDK are what rpcgen makes of the YP protocol (yp.x, Sun RPC): the files of nis.subproj need that form, the build
 # host's headers are the same (read here at build time, nothing is copied into the repository); without them those NIS objects are left out
 for h in yp.h yppasswd.h; do [ -f /usr/include/rpcsvc/$h ] && cp /usr/include/rpcsvc/$h $B/inc/rpcsvc/$h; done
-lib info "-I$I_/Libinfo -I$I_/lookup.subproj -I$I_/gen.subproj -I$I_/membership.subproj -I$I_/rpc.subproj -I$I_/nis.subproj -I$I_/dns.subproj -I$I_/util.subproj -I$W/libdispatch/private -I$W/libdispatch -idirafter $R/upstream/libresolv -idirafter $LC/include -I$B/inc -DDS_AVAILABLE -I$LC -I$Y/wrappers -I$Y/wrappers/libproc -ffreestanding -include stdatomic.h" $I_/Libinfo/*.c $I_/lookup.subproj/*.c $I_/gen.subproj/*.c $I_/membership.subproj/*.c $I_/rpc.subproj/*.c $I_/nis.subproj/*.c $(ls $I_/dns.subproj/*.c | grep -v res_query) $I_/util.subproj/*.c
+lib info "-I$I_/Libinfo -I$I_/lookup.subproj -I$I_/gen.subproj -I$I_/membership.subproj -I$I_/rpc.subproj -I$I_/nis.subproj -I$I_/dns.subproj -I$I_/util.subproj -I$W/libdispatch/private -I$W/libdispatch -idirafter $R/upstream/libresolv -idirafter $LC/include -idirafter $W/mDNSResponder/mDNSShared -I$B/inc -DDS_AVAILABLE -I$LC -I$Y/wrappers -I$Y/wrappers/libproc -ffreestanding -include stdatomic.h" $I_/Libinfo/*.c $I_/lookup.subproj/*.c $I_/gen.subproj/*.c $I_/membership.subproj/*.c $I_/rpc.subproj/*.c $I_/nis.subproj/*.c $I_/dns.subproj/*.c $I_/util.subproj/*.c
 
 # the Blocks runtime (src/libclosure)
 lib blocks "-fblocks -I$R/src/libclosure -I$R/src/libclosure/include" $R/src/libclosure/*.c $R/src/libclosure/*.cpp
@@ -177,6 +182,12 @@ cp $B/platform_init.o $B/platform_f[fl]*.o $B/platform_alloc_once.o $S/libsystem
 for l in kernel platform c malloc info; do
 	$CC $CFL -DPEAR_$(echo $l | tr a-z A-Z) ${PEAR_EXTERNAL:+-DPEAR_EXTERNAL} -c $R/src/libsystem/stubs.c -o $S/libsystem_$l/pear_stubs.o || exit 1
 done
+# what Apple's libplatform and libpthread projects export under a second name (-alias_list files of the projects, applied by tools/split.py)
+{ cat $P/xcodeconfig/libplatform.aliases; echo "_ffsll _ffsl"; } > $S/libsystem_platform.alias	# (_ffsl is the code of _ffsll in the 26.7.2 library)
+{ cat $T/xcodescripts/pthread.aliases; echo "_pthread_prefer_alternate_cluster_self _pthread_prefer_alternate_amx_self"; } | awk '$1 ~ /^_/ && NF == 2' > $S/libsystem_pthread.alias	# (the last: one address in the 26.7.2 library)
+# the exports the open sources lack (written from the 26.7.2 library, src/libsystem/*_extra.c): platform and pthread; kernel's go in with libsyscall above
+$CC $CFL -c $R/src/libsystem/platform_extra.c -o $S/libsystem_platform/pear_platform_extra.o || exit 1
+$CC $CFL -c $R/src/libsystem/pthread_extra.c -o $S/libsystem_pthread/pear_pthread_extra.o || exit 1
 cp $B/init.o $S/libSystem.B/
 cp $W/dyld-obj/pear_digest.o $W/dyld-obj/pear_sha1.o $W/dyld-obj/pear_sha256c.o $W/dyld-obj/pear_sha512c.o $S/libsystem_malloc/
 sh $R/tools/build-m.sh $W || exit 1

@@ -38,6 +38,30 @@ static int exc_seen; static exception_type_t exc_type; static exception_data_typ
 kern_return_t catch_exception_raise(mach_port_t p, mach_port_t t, mach_port_t k, exception_type_t e, exception_data_t c, mach_msg_type_number_t n)
 { exc_seen = 1; exc_type = e; exc_code0 = n ? c[0] : -1; return KERN_SUCCESS; }
 
+
+/* the export gaps closed in round 5 (libsystem_kernel, platform, pthread, info): declared here, the header tree of the build lacks them */
+typedef struct work_interval *wi_t; typedef struct work_interval_instance *wii_t;
+extern int work_interval_create(wi_t *, unsigned); extern int work_interval_destroy(wi_t);
+extern wii_t work_interval_instance_alloc(wi_t); extern void work_interval_instance_free(wii_t); extern void work_interval_instance_clear(wii_t);
+extern void work_interval_instance_set_start(wii_t, unsigned long long), work_interval_instance_set_deadline(wii_t, unsigned long long), work_interval_instance_set_finish(wii_t, unsigned long long), work_interval_instance_set_complexity(wii_t, unsigned long long);
+extern unsigned long long work_interval_instance_get_id(wii_t), work_interval_instance_get_start(wii_t), work_interval_instance_get_deadline(wii_t), work_interval_instance_get_finish(wii_t), work_interval_instance_get_complexity(wii_t);
+extern void work_interval_instance_get_telemetry_data(wii_t, void *, size_t);
+extern int work_interval_instance_start(wii_t), work_interval_instance_update(wii_t), work_interval_instance_finish(wii_t);
+extern int register_uexc_handler(void *, void *, void *, void *);
+extern const double kvn_probe __asm__("____kernelVersionNumber"); extern const char kvs_probe[] __asm__("____kernelVersionString");
+extern void *memmove_sse_np(void *, const void *, size_t), *memset_sse_np(void *, int, size_t); extern void bzero_sse_np(void *, size_t);
+extern void memset_pattern4_sse_np(void *, const void *, size_t), memset_pattern8_sse_np(void *, const void *, size_t), memset_pattern16_sse_np(void *, const void *, size_t);
+extern int fls(int), ffsl(long), flsl(long);
+extern int res_init(void), res_query(const char *, int, int, unsigned char *, int), res_search(const char *, int, int, unsigned char *, int);
+extern char _res[]; extern int *__h_errno(void);
+extern int pthread_join_nocancel(pthread_t, void **) __asm__("_pthread_join$NOCANCEL");
+extern int pthread_cond_wait_nocancel(pthread_cond_t *, pthread_mutex_t *) __asm__("_pthread_cond_wait$NOCANCEL");
+extern int pthread_cond_timedwait_nocancel(pthread_cond_t *, pthread_mutex_t *, const struct timespec *) __asm__("_pthread_cond_timedwait$NOCANCEL");
+extern int sigwait_nocancel(const sigset_t *, int *) __asm__("_sigwait$NOCANCEL");
+extern int pthread_is_threaded_old(void) __asm__("__pthread_is_threaded"); extern void cthread_yield_old(void) __asm__("_cthread_yield");
+extern void pthread_prefer_alternate_amx_self(void) __asm__("_pthread_prefer_alternate_amx_self"), pthread_mutex_enable_legacy_mode(void) __asm__("__pthread_mutex_enable_legacy_mode");
+extern int os_lock_type_probe[] __asm__("__os_lock_type_eliding"), os_lock_spin_probe[] __asm__("__os_lock_type_spin"), os_lock_tx_probe[] __asm__("__os_lock_type_transactional");
+
 static int failed;
 #define CHECK(name, c) do { int res_ = !!(c); printf("%-4s %s\n", res_ ? "ok" : "FAIL", name); fflush(stdout); failed += !res_; } while (0)
 
@@ -192,6 +216,68 @@ int main(int argc, char **argv)
 		{ static const unsigned char d[8] = { 0x00, 0x01, 0xf2, 0x03, 0xf4, 0xf5, 0xf6, 0xf7 }; unsigned r = os_inet_checksum(d, 8, 0);
 		  printf("     os_inet_checksum = %#x\n", r); CHECK("os_inet_checksum (RFC 1071 example)", r == 0xf2dd); }
 		CHECK("proc_listpidspath is exported", (void *)proc_listpidspath != NULL);
+	}
+
+	{	/* libsystem_kernel: work interval instances (Apple's calls, written from the 26.7.2 library); darwinator answers 0 to operations 6 to 8 */
+		wi_t h = NULL; wii_t i; unsigned char tel[64];
+		int rc = work_interval_create(&h, 0x1 /* JOINABLE */);
+		CHECK("work_interval_create (darwinator makes a handle)", rc == 0 && h != NULL);
+		i = h ? work_interval_instance_alloc(h) : NULL;
+		CHECK("work_interval_instance_alloc", i != NULL && work_interval_instance_get_id(i) == 0);
+		if (i) {
+			work_interval_instance_set_start(i, 1000); work_interval_instance_set_deadline(i, 2000); work_interval_instance_set_finish(i, 1500); work_interval_instance_set_complexity(i, 7);
+			CHECK("instance getters answer 0 while the kernel gave no instance id", work_interval_instance_get_start(i) == 0 && work_interval_instance_get_deadline(i) == 0 && work_interval_instance_get_finish(i) == 0 && work_interval_instance_get_complexity(i) == 0);
+			CHECK("work_interval_instance_start", work_interval_instance_start(i) == 0);
+			CHECK("work_interval_instance_update/finish without an id return 0", work_interval_instance_update(i) == 0 && work_interval_instance_finish(i) == 0);
+			memset(tel, 0xee, sizeof tel); work_interval_instance_get_telemetry_data(i, tel, sizeof tel);
+			CHECK("telemetry data: 0x28 bytes copied, the rest untouched", tel[0] == 0 && tel[0x27] == 0 && tel[0x28] == 0xee);
+			work_interval_instance_clear(i); work_interval_instance_free(i);
+		}
+		CHECK("work_interval_instance_start(NULL) is EINVAL", (errno = 0, work_interval_instance_start(NULL) == -1 && errno == EINVAL));
+		if (h) work_interval_destroy(h);
+		CHECK("kernel version string and number", !strncmp(kvs_probe, "@(#)PROGRAM:kernel  PROJECT:Libsyscall-", 39) && kvn_probe > 12000.0 && kvn_probe < 13000.0);
+		errno = 0; int ur = register_uexc_handler(0, 0, 0, 0);
+		printf("     register_uexc_handler = %d errno %d (what darwinator answers for syscall 519)\n", ur, errno);
+		CHECK("register_uexc_handler is exported and returns", from((void *)register_uexc_handler, "libsystem_kernel"));
+	}
+	{	/* libsystem_platform */
+		unsigned char a[40], c[40]; unsigned int p4 = 0x04030201; unsigned long long p8 = 0x0807060504030201ULL; unsigned char p16[16] = { 1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16 };
+		memset_sse_np(a, 0x5a, 33); CHECK("memset_sse_np", a[0] == 0x5a && a[32] == 0x5a);
+		bzero_sse_np(a, 33); CHECK("bzero_sse_np", a[0] == 0 && a[32] == 0);
+		memset(a, 1, 40); memmove_sse_np(a + 1, a, 20); CHECK("memmove_sse_np (overlap)", a[1] == 1 && a[20] == 1);
+		memset_pattern4_sse_np(a, &p4, 9); memset_pattern8_sse_np(c, &p8, 9);
+		CHECK("memset_pattern4/8_sse_np", a[0] == 1 && a[4] == 1 && a[8] == 1 && a[3] == 4 && c[0] == 1 && c[8] == 1 && c[7] == 8);
+		memset_pattern16_sse_np(a, p16, 20); CHECK("memset_pattern16_sse_np", a[0] == 1 && a[15] == 16 && a[16] == 1 && a[19] == 4);
+		CHECK("fls, ffsl, flsl", fls(0) == 0 && fls(1) == 1 && fls(0x80000000) == 32 && fls(0x70) == 7 && ffsl(0) == 0 && ffsl(0x100) == 9 && ffsl(1L << 40) == 41 && flsl(1L << 40) == 41);
+		CHECK("os_lock_type aliases", os_lock_type_probe == os_lock_spin_probe && os_lock_tx_probe == os_lock_spin_probe);
+	}
+	{	/* libsystem_pthread: the $NOCANCEL variants and the old names; plain pthread_join is the cancelable one (Apple's variants/pthread_cancelable_cancel.c) */
+		pthread_t t1, t2; void *rv = NULL; pthread_mutex_t cm = PTHREAD_MUTEX_INITIALIZER; pthread_cond_t cv = PTHREAD_COND_INITIALIZER; struct timespec ts; sigset_t ss; int sg = 0;
+		CHECK("pthread_join$NOCANCEL", pthread_create(&t1, NULL, worker, (void *)5) == 0 && pthread_join_nocancel(t1, &rv) == 0 && rv == (void *)5);
+		CHECK("pthread_join (cancelable variant)", pthread_create(&t2, NULL, worker, (void *)6) == 0 && pthread_join(t2, &rv) == 0 && rv == (void *)6);
+		clock_gettime(CLOCK_REALTIME, &ts); ts.tv_nsec += 20000000; if (ts.tv_nsec >= 1000000000) { ts.tv_sec++; ts.tv_nsec -= 1000000000; }
+		pthread_mutex_lock(&cm);
+		CHECK("pthread_cond_timedwait$NOCANCEL times out", pthread_cond_timedwait_nocancel(&cv, &cm, &ts) == ETIMEDOUT);
+		clock_gettime(CLOCK_REALTIME, &ts); ts.tv_nsec += 20000000; if (ts.tv_nsec >= 1000000000) { ts.tv_sec++; ts.tv_nsec -= 1000000000; }
+		CHECK("pthread_cond_timedwait (cancelable variant) times out", pthread_cond_timedwait(&cv, &cm, &ts) == ETIMEDOUT);
+		pthread_mutex_unlock(&cm);
+		CHECK("pthread_cond_wait$NOCANCEL is exported", from((void *)pthread_cond_wait_nocancel, "libsystem_pthread"));
+		sigemptyset(&ss); sigaddset(&ss, SIGUSR2); sigprocmask(SIG_BLOCK, &ss, NULL); kill(getpid(), SIGUSR2);
+		CHECK("sigwait$NOCANCEL", sigwait_nocancel(&ss, &sg) == 0 && sg == SIGUSR2);
+		kill(getpid(), SIGUSR2); sg = 0;
+		CHECK("sigwait (cancelable variant)", sigwait(&ss, &sg) == 0 && sg == SIGUSR2);
+		printf("     is_threaded %p %p\n", (void *)pthread_is_threaded_old, (void *)pthread_is_threaded_np);
+		CHECK("__pthread_is_threaded is pthread_is_threaded_np", ({ void *volatile a_ = (void *)pthread_is_threaded_old, *volatile b_ = (void *)pthread_is_threaded_np; a_ == b_; }));
+		CHECK("pthread_yield_np, cthread_yield (aliases of sched_yield) return", (pthread_yield_np(), cthread_yield_old(), 1));
+		pthread_prefer_alternate_amx_self(); pthread_mutex_enable_legacy_mode();
+		CHECK("pthread_prefer_alternate_amx_self, _pthread_mutex_enable_legacy_mode are exported", from((void *)pthread_prefer_alternate_amx_self, "libsystem_pthread") && from((void *)pthread_mutex_enable_legacy_mode, "libsystem_pthread"));
+	}
+	{	/* libsystem_info: res_* (no mDNSResponder here: the mdns module is left out, so the calls fail as Libinfo does when it cannot get the module) */
+		unsigned char ans[512];
+		CHECK("res_init returns 0", res_init() == 0);
+		CHECK("_res is exported", from((void *)_res, "libsystem_info"));
+		CHECK("res_query fails without mDNSResponder", res_query("localhost", 1, 1, ans, sizeof ans) == -1);
+		CHECK("res_search fails without mDNSResponder", res_search("localhost", 1, 1, ans, sizeof ans) == -1);
 	}
 	printf("%d check(s) failed\n", failed);
 	return failed;
