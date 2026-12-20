@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: BSD-2-Clause
  * What of libSystem works on our own build (run with kern.darwinator.use_cache=0 in a root that holds only our files).  Exit status = failed checks. */
 #include <stdio.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -52,6 +53,8 @@ static int from(const void *f, const char *lib) { Dl_info d; return dladdr(f, &d
 static void on_alrm(int sig) { (void)sig; }
 static int cmp_int(const void *a, const void *b) { return *(const int *)a - *(const int *)b; }
 
+static volatile int got;
+static void bsd_hnd(int sg) { got = sg; }
 int main(int argc, char **argv)
 {
 	if (argc > 1 && !strcmp(argv[1], "child"))
@@ -192,6 +195,47 @@ int main(int argc, char **argv)
 		{ static const unsigned char d[8] = { 0x00, 0x01, 0xf2, 0x03, 0xf4, 0xf5, 0xf6, 0xf7 }; unsigned r = os_inet_checksum(d, 8, 0);
 		  printf("     os_inet_checksum = %#x\n", r); CHECK("os_inet_checksum (RFC 1071 example)", r == 0xf2dd); }
 		CHECK("proc_listpidspath is exported", (void *)proc_listpidspath != NULL);
+	}
+	/* libsystem_c: the variants Apple's Libc builds besides the base names (INODE32, PRE1050, cancelable, $DARWIN_EXTSN), the emulated calls, the aliases, arc4random */
+	{
+		const char *names[] = { "opendir", "readdir", "readdir_r", "rewinddir", "seekdir", "telldir", "scandir", "scandir_b", "fdopendir", "alphasort", "fts_open", "fts_read", "glob", "glob_b", "ftw", "nftw",
+			"getmntinfo", "daemon", "popen$DARWIN_EXTSN", "lockf", "system", "sigpause", "brk", "sbrk", "bsd_signal", "lchflags", "lchmod", "lutimes", "tcgetsid",
+			"setrunelocale", "__getonlyClocaleconv", "__setonlyClocaleconv", "arc4random_stir", "arc4random_addrandom", "memcpy", "memset_pattern4", "memset_pattern8", "memset_pattern16", "strlen", "bzero", "bcmp", NULL };
+		/* the utmpx objects need libsystem_asl, statx_np and psort libxpc and libdispatch: kept only when the root is built with PEAR_EXTERNAL=1 */
+		const char *utmpx[] = {	"statx_np", "lstatx_np", "fstatx_np", "psort", "getutxent", "setutxent", "endutxent", "pututxline", "getutxid", "getutxline", "utmpxname", "getlastlogx", "getutmp", "getutmpx", "login", "logout", "logwtmp", NULL };
+		int miss = 0; for (int i = 0; names[i]; i++) if (!dlsym(RTLD_DEFAULT, names[i])) { printf("   missing: %s\n", names[i]); miss++; }
+		CHECK("libsystem_c: variant, emulated and alias names are all exported", miss == 0);
+		if (dlsym(RTLD_DEFAULT, "psort")) { miss = 0; for (int i = 0; utmpx[i]; i++) if (!dlsym(RTLD_DEFAULT, utmpx[i])) { printf("   missing: %s\n", utmpx[i]); miss++; }
+			CHECK("libsystem_c: utmpx names are all exported", miss == 0); }
+		else printf("skip utmpx names (root built without PEAR_EXTERNAL)\n");
+		struct d32 { uint32_t ino; uint16_t reclen; uint8_t type, namlen; char name[256]; };
+		void *(*od)(const char *) = dlsym(RTLD_DEFAULT, "opendir"), *(*od64)(const char *) = dlsym(RTLD_DEFAULT, "opendir$INODE64");
+		struct d32 *(*rd)(void *) = dlsym(RTLD_DEFAULT, "readdir"); struct dirent *(*rd64)(void *) = dlsym(RTLD_DEFAULT, "readdir$INODE64");
+		int (*cd)(void *) = dlsym(RTLD_DEFAULT, "closedir");
+		if (od && od64 && rd && rd64 && cd) {
+			void *a = od("/etc"), *b = od64("/etc"); int same = a && b, n = 0;
+			while (same) {
+				struct d32 *x = rd(a); struct dirent *y = rd64(b);
+				if (!x || !y) { same = !x && !y; break; }
+				same = !strcmp(x->name, y->d_name) && x->ino == (uint32_t)y->d_ino && x->namlen == y->d_namlen; n++;
+			}
+			CHECK("opendir/readdir (32-bit inode) and the $INODE64 pair list /etc alike", same && n > 3);
+			if (a) cd(a); if (b) cd(b);
+		}
+		{ uint32_t seen[8] = { 0 }; int ok = 1; for (int i = 0; i < 200; i++) { uint32_t v = arc4random_uniform(8); ok &= v < 8; seen[v]++; }
+		  int all = 1; for (int i = 0; i < 8; i++) all &= seen[i] > 0;
+		  unsigned char z[40] = { 0 }; arc4random_buf(z, sizeof z); int nz = 0; for (int i = 0; i < 40; i++) nz += z[i] != 0;
+		  CHECK("arc4random_uniform stays below the bound and reaches every value; arc4random_buf fills", ok && all && nz > 20 && arc4random_uniform(1) == 0 && arc4random() != arc4random()); }
+		{ unsigned char b[12]; void (*mp)(void *, const void *, size_t) = dlsym(RTLD_DEFAULT, "memset_pattern4"); const char p4[4] = { 1, 2, 3, 4 };
+		  if (mp) { mp(b, p4, 10); CHECK("memset_pattern4 (alias of libsystem_platform)", !memcmp(b, "\1\2\3\4\1\2\3\4\1\2", 10)); } }
+		{ void *(*bs)(int, void (*)(int)) = dlsym(RTLD_DEFAULT, "bsd_signal"); 
+		  if (bs) { bs(SIGUSR1, bsd_hnd); raise(SIGUSR1); CHECK("bsd_signal installs a handler", got == SIGUSR1); } }
+		{ int (*ts)(int) = dlsym(RTLD_DEFAULT, "tcgetsid"); if (ts) CHECK("tcgetsid(-1) fails with EBADF", ts(-1) == -1 && errno == EBADF); }
+		{ int (*gs)(void) = dlsym(RTLD_DEFAULT, "__getonlyClocaleconv"), (*ss)(int) = dlsym(RTLD_DEFAULT, "__setonlyClocaleconv");
+		  if (gs && ss) CHECK("__setonlyClocaleconv returns the old value", gs() == 0 && ss(1) == 0 && gs() == 1 && ss(0) == 1); }
+		{ int (*lk)(int, int, long) = dlsym(RTLD_DEFAULT, "lockf"); int fd = open("/tmp/lockf_t", O_RDWR | O_CREAT, 0600);
+		  if (lk && fd >= 0) { CHECK("lockf (cancelable variant): lock and unlock", lk(fd, 1 /* F_LOCK */, 0) == 0 && lk(fd, 0 /* F_ULOCK */, 0) == 0); close(fd); unlink("/tmp/lockf_t"); } }
+		{ int (*sy)(const char *) = dlsym(RTLD_DEFAULT, "system"); if (sy && access("/bin/sh", X_OK) == 0) CHECK("system (cancelable variant) runs a shell", ((sy("exit 7") >> 8) & 255) == 7); }
 	}
 	printf("%d check(s) failed\n", failed);
 	return failed;
