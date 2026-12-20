@@ -63,6 +63,7 @@ extern int pthread_is_threaded_old(void) __asm__("__pthread_is_threaded"); exter
 extern void pthread_prefer_alternate_amx_self(void) __asm__("_pthread_prefer_alternate_amx_self"), pthread_mutex_enable_legacy_mode(void) __asm__("__pthread_mutex_enable_legacy_mode");
 extern int os_lock_type_probe[] __asm__("__os_lock_type_eliding"), os_lock_spin_probe[] __asm__("__os_lock_type_spin"), os_lock_tx_probe[] __asm__("__os_lock_type_transactional");
 
+extern int _atexit_receipt(void);
 static int failed;
 #define CHECK(name, c) do { int res_ = !!(c); printf("%-4s %s\n", res_ ? "ok" : "FAIL", name); fflush(stdout); failed += !res_; } while (0)
 
@@ -323,6 +324,14 @@ int main(int argc, char **argv)
 		{ int (*lk)(int, int, long) = dlsym(RTLD_DEFAULT, "lockf"); int fd = open("/tmp/lockf_t", O_RDWR | O_CREAT, 0600);
 		  if (lk && fd >= 0) { CHECK("lockf (cancelable variant): lock and unlock", lk(fd, 1 /* F_LOCK */, 0) == 0 && lk(fd, 0 /* F_ULOCK */, 0) == 0); close(fd); unlink("/tmp/lockf_t"); } }
 		{ int (*sy)(const char *) = dlsym(RTLD_DEFAULT, "system"); if (sy && access("/bin/sh", X_OK) == 0) CHECK("system (cancelable variant) runs a shell", ((sy("exit 7") >> 8) & 255) == 7); }
+	}
+	{	/* _atexit_receipt (written from the 26.7.2 libsystem_c): returns 0; exit(0xad) of a process that is not App Store signed just exits with 173 */
+		int st = 0; pid_t cp;
+		CHECK("_atexit_receipt returns 0", _atexit_receipt() == 0 && from((void *)_atexit_receipt, "libsystem_c"));
+		fflush(stdout);
+		cp = fork();
+		if (cp == 0) { _atexit_receipt(); exit(0xad); }
+		CHECK("exit(0xad) after _atexit_receipt exits with 173 (no handler without the App Store category)", cp > 0 && waitpid(cp, &st, 0) == cp && WIFEXITED(st) && WEXITSTATUS(st) == 0xad);
 	}
 	printf("%d check(s) failed\n", failed);
 	return failed;
