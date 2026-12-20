@@ -34,6 +34,9 @@ cc -arch x86_64 -w -O0 -o "$OUT/malloc_test" "$R/test/malloc_test.c"
 PL=$OUT/pear/interpose.dylib; LP=$OUT/pear/libpearmalloc.dylib; mkdir -p "$OUT/pear/link"
 sort -u "$R/exports/libsystem_malloc.exp" > "$OUT/exp.sorted"
 nm -g "$L" | awk '$2 == "T" { print $3 }' | sort -u | comm -12 - "$OUT/exp.sorted" | grep -v -e '^___malloc_init$' -e '^___malloc_late_init$' > "$OUT/pear/funcs.txt"
+# names newer than the running system (macOS 15 lacks the *_with_options calls of 26) cannot be interposed: keep only what the system exports
+printf '#include <dlfcn.h>\n#include <stdio.h>\n#include <string.h>\nint main(void){char n[256];while(scanf("%%255s",n)==1)if(dlsym(RTLD_DEFAULT,n+1))puts(n);return 0;}\n' > "$W/have.c"
+cc -arch x86_64 -w -o "$W/have" "$W/have.c" && "$W/have" < "$OUT/pear/funcs.txt" > "$OUT/pear/funcs.have" && mv "$OUT/pear/funcs.have" "$OUT/pear/funcs.txt"
 echo "functions interposed: $(wc -l < "$OUT/pear/funcs.txt" | tr -d ' ')"
 AL=""; for n in $(cat "$OUT/pear/funcs.txt"); do AL="$AL -Wl,-alias,$n,_pear$n"; done
 cc -arch x86_64 -w -c -o "$W/pear_init.o" "$S/pear_init.c"
