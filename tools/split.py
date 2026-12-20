@@ -11,14 +11,17 @@ ld, nm, out, work, exports = sys.argv[1:6]
 dyldin = sys.argv[6:]		# libdyld.dylib is linked from these (its own parts, and libdsup.a on demand)
 S = os.path.join(work, 'split')
 LIBS = ['libsystem_kernel', 'libsystem_platform', 'libsystem_pthread', 'libsystem_malloc', 'libsystem_c', 'libsystem_blocks', 'libsystem_info', 'libsystem_m']
-# Symbols that live in libraries outside this set (Apple's libSystem.B re-exports libdispatch and libxpc; arc4random.c, which wants libcorecrypto's ccrng, stays out: src/libsystem/stubs.c has arc4random).  An object that
+# Symbols that live in libraries outside this set (Apple's libSystem.B re-exports libdispatch and libxpc; the utmpx objects of Libc and the asl calls of Libinfo want libsystem_asl).  An object that
 # needs them is kept, and each library is linked with a *weak* two-level reference to the library that has them (a stub .tbd made from the names
 # used; LC_LOAD_WEAK_DYLIB): a root that lacks the library still loads (the call then finds a null address), a root that has it binds as Apple's.
 # Off unless PEAR_EXTERNAL=1: a root that has no libxpc must not run code that calls into it (a weak import is a null address), so by default an
 # object that needs one of them is left out.
 EXTERNAL_LIBS = [('/usr/lib/system/libdispatch.dylib', ('_dispatch_', '_os_release', '_os_retain')),
                  ('/usr/lib/system/libxpc.dylib', ('_xpc_', '__xpc_', '_bootstrap_')),
-                 ('/usr/lib/system/libsystem_notify.dylib', ('_notify_',))]
+                 ('/usr/lib/system/libsystem_notify.dylib', ('_notify_',)),
+                 ('/usr/lib/system/libsystem_asl.dylib', ('_asl_',)),
+                 ('/usr/lib/system/libmacho.dylib', ('_getsectiondata', '_getsegmentdata')),
+                 ('/usr/lib/system/libsystem_trace.dylib', ('_os_log_pack_send_and_compose',))]
 if os.environ.get('PEAR_EXTERNAL') != '1':
     EXTERNAL_LIBS = []
 EXTERNAL = tuple(p for _, ps in EXTERNAL_LIBS for p in ps)

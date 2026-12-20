@@ -4,7 +4,16 @@
 #include <stddef.h>
 #include <stdint.h>
 typedef struct os_log_s *os_log_t;
-typedef uint8_t *os_log_pack_t;
+#include <time.h>
+/* the layout of Apple's os_log_pack_s (<os/log_private.h>): only olp_format is read, by Libc/os/assumes.c */
+typedef struct os_log_pack_s {
+	uint64_t olp_continuous_time;
+	struct timespec olp_wall_time;
+	const void *olp_mh;
+	const void *olp_pc;
+	const char *olp_format;
+	uint8_t olp_data[0];
+} os_log_pack_s, *os_log_pack_t;
 #define OS_LOG_F_SEND 0
 #define OS_LOG_F_COMPOSE 0
 typedef uint8_t os_log_type_t;

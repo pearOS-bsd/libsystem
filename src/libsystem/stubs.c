@@ -39,13 +39,12 @@ void explicit_bzero(void *p, size_t n) { memset(p, 0, n); __asm__ volatile("" : 
 extern long recvfrom(int, void *, size_t, int, void *, void *), sendto(int, const void *, size_t, int, const void *, unsigned);
 long recv(int s, void *b, size_t n, int f) { return recvfrom(s, b, n, f, 0, 0); }
 long send(int s, const void *b, size_t n, int f) { return sendto(s, b, n, f, 0, 0); }
+#ifndef PEAR_EXTERNAL
+/* with PEAR_EXTERNAL (tools/split.py) Libc/os/assumes.c is built: it needs getsectiondata (libmacho) and os_log_pack_send_and_compose (libsystem_trace), weak imports */
 /* os/assumes.c does not compile (os_log): a failed assertion just stops */
 void _os_crash(const char *m) { (void)m; __builtin_trap(); }
 void _os_crash_msg(const char *m, ...) { (void)m; __builtin_trap(); }
 void _os_assert_log(uint64_t code) { (void)code; }
-/* creat() as Apple's Libc/compat-43 has it: open for writing, create, truncate (the cancellable $NOCANCEL variant is built by build.sh's variants) */
-extern int open(const char *, int, ...);
-int creat(const char *path, unsigned short mode) { return open(path, 0x0001 /* O_WRONLY */ | 0x0200 /* O_CREAT */ | 0x0400 /* O_TRUNC */, mode); }
 /* Apple's _os_assumes_log (Libc/os/assumes.c) packs an os_log record; there is no os_log here, so the failure goes to stderr (once per call) */
 uint64_t _os_assumes_log(uint64_t code)
 {
@@ -57,20 +56,10 @@ uint64_t _os_assumes_log(uint64_t code)
 	write(2, b, n);
 	return code;
 }
-/* arc4random.c needs corecrypto's generator: the kernel's entropy on every call */
-void arc4random_buf(void *p, size_t n)
-{
-	while (n) { size_t k = n > 256 ? 256 : n; if (getentropy(p, k)) abort(); p = (char *)p + k; n -= k; }
-}
-void _arc4_fork_child(void) {}	/* no generator state of its own */
-uint32_t arc4random(void) { uint32_t v; arc4random_buf(&v, sizeof v); return v; }
-uint32_t arc4random_uniform(uint32_t upper)
-{
-	if (upper < 2) return 0;
-	uint32_t r, min = -upper % upper;
-	do r = arc4random(); while (r < min);
-	return r % upper;
-}
+#endif
+/* creat() as Apple's Libc/compat-43 has it: open for writing, create, truncate (the cancellable $NOCANCEL variant is built by build.sh's variants) */
+extern int open(const char *, int, ...);
+int creat(const char *path, unsigned short mode) { return open(path, 0x0001 /* O_WRONLY */ | 0x0200 /* O_CREAT */ | 0x0400 /* O_TRUNC */, mode); }
 /* the user and group database is Libinfo (libsystem_info), not built yet: nothing is found */
 /* os_log, CrashReporter and notifyd's client are not there */
 void os_log_send_and_compose(void) {}
@@ -104,10 +93,13 @@ uint32_t notify_register_check(const char *n, int *t) { (void)n; if (t) *t = -1;
 uint32_t notify_check(int t, int *c) { (void)t; if (c) *c = 1; return 1000000; }
 uint32_t notify_peek(int t, uint32_t *v) { (void)t; if (v) *v = 0; return 1000000; }
 #endif
+#ifndef PEAR_EXTERNAL
+/* no libsystem_asl in the root: the log call does nothing (with PEAR_EXTERNAL the real names are weak imports of libsystem_asl, src/small/asl.c) */
 void *asl_new(unsigned t) { (void)t; return 0; }
 int asl_set(void *m, const char *k, const char *v) { (void)m; (void)k; (void)v; return 0; }
 void asl_free(void *m) { (void)m; }
 int asl_log(void *c, void *m, int l, const char *f, ...) { (void)c; (void)m; (void)l; (void)f; return 0; }
+#endif
 #ifndef PEAR_EXTERNAL
 /* dispatch_once is libdispatch's: the same contract (a predicate that is ~0 when done), by spinning; not exported as Apple's */
 void dispatch_once_f(long *p, void *ctx, void (*fn)(void *))
