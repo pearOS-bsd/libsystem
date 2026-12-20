@@ -26,3 +26,13 @@ Everything under `upstream/` is unmodified source of other open projects, copied
 
 ## Written by us from the macOS 26.7.2 libraries (round 5, 2026-12-20)
 `src/libsystem/kernel_extra.c`, `kernel_uexc.s`, `platform_extra.c`, `pthread_extra.c` (BSD-2-Clause): exports that Apple's open source does not contain (the work interval instance calls and the version data of libsystem_kernel, `register_uexc_handler`, the `*_sse_np` string functions, `fls`, `__no_overread_variant_setup`, `_pthread_mutex_enable_legacy_mode`).  Source of the behaviour: a disassembly (llvm-objdump) of the x86_64 images of `libsystem_kernel`, `libsystem_platform` and `libsystem_pthread` extracted from the Mac's own dyld cache with `ipsw`; no Apple code or binary is stored here, only the layout of a 0x60 byte structure, a string and a number, and what each function does, written again in C.  Evidence in `docs/development/NO-MAC-ROADMAP.md`.
+
+## Added 2026-12-15 (system-daemons slice)
+| folder | origin | commit | licence | files |
+|---|---|---|---|---|
+| `upstream/copyfile` | apple-oss-distributions/copyfile | `9f91eb6` | APSL 2.0 (APPLE_LICENSE kept) | copyfile(3), fcopyfile, xattr_flags, copyfile_test |
+| `upstream/removefile` | apple-oss-distributions/removefile | `ff74f69` | APSL 2.0 (LICENSE kept) | removefile(3), checkint, test |
+| `upstream/Libnotify` | apple-oss-distributions/Libnotify | `715d461` | APSL 2.0 | notify(3) client library, notifyd (Apple's), notifyutil, MIG defs; pristine, not built yet |
+| `upstream/syslog` | apple-oss-distributions/syslog | `69d8586` | APSL 2.0 | libsystem_asl, syslogd, aslmanager, newsyslog, util; pristine, not built yet |
+
+Pristine copies (Xcode projects kept, files over 1 MB and `*.plist` left out).  `src/copyfile-removefile` builds copyfile and removefile from these unmodified files as private-path dylibs on macOS and diffs their behaviour with the system's.
