@@ -12,6 +12,7 @@ L=$OUT/usr/lib/system/libcopyfile.dylib
 mkdir -p "$W/inc/System/sys" "$W/inc/xpc"
 [ -f "$W/inc/System/sys/fsctl.h" ] || curl -fsSL -o "$W/inc/System/sys/fsctl.h" https://raw.githubusercontent.com/apple-oss-distributions/xnu/main/bsd/sys/fsctl.h
 [ -f "$W/inc/System/sys/content_protection.h" ] || curl -fsSL -o "$W/inc/System/sys/content_protection.h" https://raw.githubusercontent.com/apple-oss-distributions/xnu/main/bsd/sys/content_protection.h
+sed -i '' 's/^#ifdef PRIVATE/#if 1/' "$W/inc/System/sys/content_protection.h"
 mkdir -p "$W/inc/Kernel/sys"; [ -f "$W/inc/Kernel/sys/decmpfs.h" ] || curl -fsSL -o "$W/inc/Kernel/sys/decmpfs.h" https://raw.githubusercontent.com/apple-oss-distributions/xnu/main/bsd/sys/decmpfs.h
 # quarantine.h is not in the public SDK of the runners: declarations of libquarantine's calls as copyfile.c uses them (the library itself is part of libSystem).
 # Values written from the behaviour (flag bit, buffer size); only the test files of this script are quarantined with them.
