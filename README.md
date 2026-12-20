@@ -10,7 +10,7 @@ The system C library layer (what `/usr/lib/libSystem.B.dylib` is made of): `libs
 | libsystem_platform | 192 / 192 (`_os_lock_type_*` and `_ffsl` aliases of Apple's alias list; the `*_sse_np` string functions, `_fls` and `___no_overread_variant_setup` are ours, `src/libsystem/platform_extra.c`) |
 | libsystem_pthread | 209 / 209 (the `$NOCANCEL` variants and plain cancelable names as Apple builds `pthread_cancelable.c` twice; Apple's `pthread.aliases`; `_pthread_mutex_enable_legacy_mode` only sets a flag, `src/libsystem/pthread_extra.c`) |
 | libsystem_malloc | 118 / 118 |
-| libsystem_c | 1282 / 1360 (1359 / 1360 with `PEAR_EXTERNAL=1`; the one left is `__atexit_receipt`, in no open source: Libc declares it in `libc_private.h` and has no body) |
+| libsystem_c | 1283 / 1360 (1360 / 1360 with `PEAR_EXTERNAL=1`; `__atexit_receipt` and the `exit(0xad)` hook are written from the 26.7.2 library, `src/libsystem/atexit_receipt.c`, since Libc's `darwin/atexit_receipt.c` has no body) |
 | libsystem_blocks | 19 / 19 |
 | libdyld | built from Apple's source, not counted |
 | libsystem_info | 392 / 431 (431 / 431 with `PEAR_EXTERNAL=1`; `res_init`, `res_query`, `res_search`, `_res` are Apple's `res_query.c`; without the mDNS module the two queries fail with `NO_RECOVERY`) |
