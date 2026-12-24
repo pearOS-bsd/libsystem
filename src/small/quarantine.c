@@ -13,6 +13,7 @@ int _qtn_file_init_with_fd(void *q, int fd) { (void)q; (void)fd; return -1; }
 int _qtn_file_init_with_path(void *q, const char *p) { (void)q; (void)p; return -1; }
 int _qtn_file_init_with_data(void *q, const void *d, size_t n) { (void)q; (void)d; (void)n; return -1; }
 int _qtn_file_apply_to_fd(void *q, int fd) { (void)q; (void)fd; return 0; }
+int _qtn_file_apply_to_path(void *q, const char *p) { (void)q; (void)p; return 0; }
 int _qtn_file_to_data(void *q, char *d, size_t *n) { (void)q; (void)d; (void)n; return -1; }
 uint32_t _qtn_file_get_flags(void *q) { (void)q; return 0; }
 int _qtn_file_set_flags(void *q, uint32_t f) { (void)q; (void)f; return 0; }
