@@ -36,3 +36,8 @@ Everything under `upstream/` is unmodified source of other open projects, copied
 | `upstream/syslog` | apple-oss-distributions/syslog | `69d8586` | APSL 2.0 | libsystem_asl, syslogd, aslmanager, newsyslog, util; pristine, not built yet |
 
 Pristine copies (Xcode projects kept, files over 1 MB and `*.plist` left out).  `src/copyfile-removefile` builds copyfile and removefile from these unmodified files as private-path dylibs on macOS and diffs their behaviour with the system's.
+
+## FreeBSD message digests (2026-12-25)
+| folder | origin | commit | licence | files |
+|---|---|---|---|---|
+| `upstream/freebsd-md` | freebsd/freebsd-src `releng/14.5`, `sys/kern` and `sys/sys` | `6883ae722e14` | RSA Data Security MD4/MD5 licence and BSD (file headers) | `md4c.c`, `md5c.c`, `md4.h`, `md5.h`, unmodified; used by `src/commoncrypto` (the SHA code is `dyld/upstream/freebsd-sha`) |

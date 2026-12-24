@@ -2,7 +2,7 @@ name: in place of Apple's (macOS)
 # builds our libraries on a Mac and runs the same test binary with Apple's and with ours (DYLD_LIBRARY_PATH)
 on:
   push:
-    paths: ['src/libclosure/**', 'src/libm/**', 'src/libmalloc/**', 'test/malloc_test.c', 'src/libinfo/**', 'test/libinfo_test.c', 'src/libsystem/include/**', 'tools/build-m.sh', 'test/libm_test.c', 'test/ulpdiff.py', 'src/libiconv/**', 'src/libresolv/**', 'upstream/libiconv/**', 'upstream/libresolv/**', 'exports/**', 'src/libcopyfile/**', 'src/libmacho/**', 'src/libdnssd/**', 'test/copyfile_test.c', 'test/macho_test.c', 'test/dnssd_test.c', '.github/workflows/mac.yml']
+    paths: ['src/libclosure/**', 'src/libm/**', 'src/libmalloc/**', 'test/malloc_test.c', 'src/libinfo/**', 'test/libinfo_test.c', 'src/libsystem/include/**', 'tools/build-m.sh', 'test/libm_test.c', 'test/ulpdiff.py', 'src/libiconv/**', 'src/libresolv/**', 'upstream/libiconv/**', 'upstream/libresolv/**', 'exports/**', 'src/libcopyfile/**', 'src/libmacho/**', 'src/libdnssd/**', 'test/copyfile_test.c', 'test/macho_test.c', 'test/dnssd_test.c', 'src/commoncrypto/**', 'test/commoncrypto_test.c', 'upstream/freebsd-md/**', '.github/workflows/mac.yml']
   workflow_dispatch:
 jobs:
   libiconv:
@@ -15,6 +15,20 @@ jobs:
         run: sh src/libiconv/build.sh "$RUNNER_TEMP/out"
       - name: differential test
         run: sh src/libiconv/test/run.sh "$RUNNER_TEMP/out"
+  libcommoncrypto:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15-intel, macos-26-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: libsystem }
+      - uses: actions/checkout@v4
+        with: { repository: pearOS-bsd/dyld, path: dyld }
+      - name: digests, HMAC and PBKDF2 of ours against Apple's
+        run: sh libsystem/src/commoncrypto/mac.sh dyld "$RUNNER_TEMP/out"
   libresolv:
     strategy:
       fail-fast: false
