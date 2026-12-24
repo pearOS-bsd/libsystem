@@ -10,6 +10,7 @@ B=$W/small-obj; mkdir -p $B $OUT/usr/lib/system
 for r in copyfile Libnotify mDNSResponder; do [ -d $W/$r ] || git clone -q --depth 1 https://github.com/apple-oss-distributions/$r $W/$r || exit 1; done
 [ -d $W/cctools/libmacho ] || { echo "no $W/cctools/libmacho"; exit 1; }
 mkdir -p $B/inc/os; cp $W/Libc/collections/PublicHeader/*.h $B/inc/os/
+cp $W/Libc/libdarwin/h/*.h $W/Libc/os/*.h $B/inc/os/
 mkdir -p $B/inc/Kernel/sys; cp $X/bsd/sys/decmpfs.h $B/inc/Kernel/sys/
 build() {	# name install-name-version "flags" files...
 	n=$1; ver=$2; fl=$3; shift 3; mkdir -p $B/$n; rm -f $B/$n/*.o $B/$n/*.err
@@ -43,7 +44,9 @@ for n in libmacho libsystem_collections libquarantine libcopyfile libremovefile 
 	libsystem_collections) build libsystem_collections 1 "-I$B/inc -I$W/Libc/collections/Source" $W/Libc/collections/Source/collections_map.c $W/Libc/collections/Source/collections_set.c ;;
 	libquarantine) build libquarantine 1 "" $R/src/small/quarantine.c ;;
 	libsystem_sandbox) build libsystem_sandbox 1 "" $R/src/small/sandbox.c ;;
-	libsystem_darwin) build libsystem_darwin 1 "" $R/src/small/darwin.c ;;
+	libsystem_darwin) # Libc's libdarwin, unmodified; only dirstat.c is taken without its APFS fast path (<apfs/apfs_fsctl.h> is closed; the walk of the directory gives the same counts)
+		rm -rf $B/darwin-src; mkdir -p $B/darwin-src; cp $LC/libdarwin/*.c $B/darwin-src/; grep -v '^#define HAS_APFS' $LC/libdarwin/dirstat.c > $B/darwin-src/dirstat.c
+		build libsystem_darwin 1 "-fblocks -include $R/src/small/darwin-shim/xbs.h -ffreestanding -DOS_CRASH_ENABLE_EXPERIMENTAL_LIBTRACE=1 -DPEAR_DARWIN=1 -iquote $LC/libdarwin/h -iquote $LC/libdarwin -I$R/src/small/darwin-shim -I$B/inc -idirafter $W/libsystem-obj/inc -I$R/src/libsystem/include -I$LC -I$LC/darwin -idirafter $X/bsd -idirafter $X/libkern -idirafter $X/osfmk -idirafter $P/private -idirafter $P/include -idirafter $T/private" $B/darwin-src/*.c ;;
 	libsystem_asl) build libsystem_asl 1 "" $R/src/small/asl.c ;;
 	esac
 done
