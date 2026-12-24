@@ -109,8 +109,7 @@ jobs:
       - name: our libsystem_dnssd in place of Apple's (the system's mDNSResponder answers), same program, outputs compared
         run: sh src/libdnssd/mac.sh "$RUNNER_TEMP/out"
   libmalloc:
-    # builds (118 of 118 exports, no object left out) but dyld does not let DYLD_LIBRARY_PATH replace libsystem_malloc: the job reports it and does not fail the workflow
-    continue-on-error: true
+    # dyld does not let DYLD_LIBRARY_PATH replace libsystem_malloc on a runner (customer mode): src/libmalloc/mac.sh puts ours in by interposing
     strategy:
       fail-fast: false
       matrix:
