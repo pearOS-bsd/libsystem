@@ -32,7 +32,7 @@ CC1
 }
 : > $B/missing.txt
 NAMES="$*"
-for n in libmacho libsystem_collections libquarantine libcopyfile libremovefile libcommonCrypto libsystem_notify libsystem_dnssd libsystem_sandbox libsystem_darwin libsystem_asl; do
+for n in libmacho libsystem_collections libquarantine libcopyfile libremovefile libcommonCrypto libsystem_notify libsystem_dnssd libsystem_coreservices libsystem_sandbox libsystem_darwin libsystem_asl; do
 	[ -z "$NAMES" ] || case " $NAMES " in *" $n "*) ;; *) continue;; esac
 	case $n in
 	libmacho) build libmacho 1010 "-idirafter $W/cctools/include" $W/cctools/libmacho/arch.c $W/cctools/libmacho/getsecbyname.c $W/cctools/libmacho/getsegbyname.c $W/cctools/libmacho/slot_name.c $W/cctools/libmacho/swap.c $W/cctools/libmacho/get_end.c $W/cctools/libmacho/i386_swap.c ;;
@@ -43,6 +43,7 @@ for n in libmacho libsystem_collections libquarantine libcopyfile libremovefile 
 	libsystem_dnssd) M=$W/mDNSResponder/mDNSShared; build libsystem_dnssd 2881 "-I$M -I$W/mDNSResponder/mDNSCore -I$W/mDNSResponder/mDNSMacOSX -DMDNS_NO_STRICT=1 -DMDNS_DEBUGMSGS=0" $M/dnssd_clientstub.c $M/dnssd_clientlib.c $M/dnssd_errstring.c $M/dnssd_ipc.c ;;
 	libsystem_collections) build libsystem_collections 1 "-I$B/inc -I$W/Libc/collections/Source" $W/Libc/collections/Source/collections_map.c $W/Libc/collections/Source/collections_set.c ;;
 	libquarantine) build libquarantine 1 "" $R/src/small/quarantine.c ;;
+	libsystem_coreservices) build libsystem_coreservices 129 "-I$R/src/closed/coreservices" $R/src/closed/coreservices/*.c ;;
 	libsystem_sandbox) build libsystem_sandbox 1 "" $R/src/small/sandbox.c ;;
 	libsystem_darwin) # Libc's libdarwin, unmodified; only dirstat.c is taken without its APFS fast path (<apfs/apfs_fsctl.h> is closed; the walk of the directory gives the same counts)
 		rm -rf $B/darwin-src; mkdir -p $B/darwin-src; cp $LC/libdarwin/*.c $B/darwin-src/; grep -v '^#define HAS_APFS' $LC/libdarwin/dirstat.c > $B/darwin-src/dirstat.c
