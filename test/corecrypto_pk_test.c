@@ -9,6 +9,7 @@
 #include "ecies.h"
 #include "hpke.h"
 #include "vrf.h"
+#include "srp.h"
 
 static void hex(const char *tag, int rc, const void *p, size_t n)
 {
@@ -36,6 +37,7 @@ static uint8_t in[4096], out[8192], back[4096];
 #include "corecrypto_pk_ecies.h"
 #include "corecrypto_pk_hpke.h"
 #include "corecrypto_pk_vrf.h"
+#include "corecrypto_pk_srp.h"
 
 int main(void)
 {
@@ -56,6 +58,7 @@ int main(void)
 	ecies();
 	hpke();
 	vrf();
+	srp();
 	printf("end\n");
 	return 0;
 }
