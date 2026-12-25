@@ -32,7 +32,7 @@ CC1
 }
 : > $B/missing.txt
 NAMES="$*"
-for n in libmacho libsystem_collections libquarantine libcopyfile libremovefile libcommonCrypto libsystem_notify libsystem_dnssd libsystem_coreservices libsystem_sandbox libsystem_darwin libsystem_asl libsystem_secinit libsystem_featureflags libsystem_sanitizers; do
+for n in libmacho libsystem_collections libquarantine libcopyfile libremovefile libcommonCrypto libsystem_notify libsystem_dnssd libsystem_coreservices libsystem_sandbox libsystem_darwin libsystem_asl libsystem_secinit libsystem_featureflags libsystem_sanitizers libsystem_trace; do
 	[ -z "$NAMES" ] || case " $NAMES " in *" $n "*) ;; *) continue;; esac
 	case $n in
 	libmacho) build libmacho 1010 "-idirafter $W/cctools/include" $W/cctools/libmacho/arch.c $W/cctools/libmacho/getsecbyname.c $W/cctools/libmacho/getsegbyname.c $W/cctools/libmacho/slot_name.c $W/cctools/libmacho/swap.c $W/cctools/libmacho/get_end.c $W/cctools/libmacho/i386_swap.c ;;
