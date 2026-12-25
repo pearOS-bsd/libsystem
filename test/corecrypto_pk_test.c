@@ -7,6 +7,7 @@
 #include "pq.h"
 #include "rfc6637.h"
 #include "ecies.h"
+#include "hpke.h"
 
 static void hex(const char *tag, int rc, const void *p, size_t n)
 {
@@ -32,6 +33,7 @@ static uint8_t in[4096], out[8192], back[4096];
 #include "corecrypto_pk_pq.h"
 #include "corecrypto_pk_6637.h"
 #include "corecrypto_pk_ecies.h"
+#include "corecrypto_pk_hpke.h"
 
 int main(void)
 {
@@ -50,6 +52,7 @@ int main(void)
 	pq();
 	rfc6637();
 	ecies();
+	hpke();
 	printf("end\n");
 	return 0;
 }
