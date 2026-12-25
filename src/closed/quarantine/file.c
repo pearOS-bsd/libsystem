@@ -213,7 +213,12 @@ got(struct qtn_file *q, int r)
 		}
 	}
 	/* parse_file clears the whole structure when it fails, so the text is not kept */
-	return parse_file(q, q->cache, strlen(q->cache));
+	int result = parse_file(q, q->cache, strlen(q->cache));
+
+	/* Apple's empties the buffer after every answer of the kernel: a kernel that writes nothing (no policy) then gives EINVAL, never the
+	 * text of an earlier file */
+	q->cache[0] = 0;
+	return result;
 }
 
 int
