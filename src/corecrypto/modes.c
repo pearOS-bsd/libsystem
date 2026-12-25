@@ -258,3 +258,38 @@ int ccxts_one_shot(const struct ccmode_xts *m, size_t len, const void *key, cons
 	cc_clear(sizeof ctx, &ctx);
 	return e;
 }
+
+/* ---- modes over a caller's ECB mode ----  the ECB mode must be one of ours (they are what the callers pass) */
+#define FACTORY(T, name, proto) void ccmode_factory_##name(struct T *m, const struct ccmode_ecb *e) { *m = proto; m->c = e->c; }
+void ccmode_factory_cbc_encrypt(struct ccmode_cbc *m, const struct ccmode_ecb *e) { *m = ccaes_cbc_e; m->size = SIZE(e->c->ks); m->block_size = e->c->bs; m->c = e->c; }
+void ccmode_factory_cbc_decrypt(struct ccmode_cbc *m, const struct ccmode_ecb *e) { *m = ccaes_cbc_d; m->size = SIZE(e->c->ks); m->block_size = e->c->bs; m->c = e->c; }
+#define STREAM_FACTORY(name, proto) void ccmode_factory_##name(struct ccmode_stream *m, const struct ccmode_ecb *e) { *m = proto; m->size = SIZE(e->c->ks); m->c = e->c; }
+STREAM_FACTORY(cfb_encrypt, ccaes_cfb_e) STREAM_FACTORY(cfb_decrypt, ccaes_cfb_d) STREAM_FACTORY(cfb8_encrypt, ccaes_cfb8_e) STREAM_FACTORY(cfb8_decrypt, ccaes_cfb8_d)
+STREAM_FACTORY(ofb_crypt, ccaes_ofb)
+void ccmode_factory_ctr_crypt(struct ccmode_ctr *m, const struct ccmode_ecb *e) { *m = *ccaes_ctr_crypt_mode(); m->size = SIZE(e->c->ks); m->ecb_block_size = e->c->bs; m->c = e->c; }
+void ccmode_factory_xts_encrypt(struct ccmode_xts *m, const struct ccmode_ecb *e, const struct ccmode_ecb *tweak) { (void)tweak; *m = xts_e; m->c = e->c; }
+void ccmode_factory_xts_decrypt(struct ccmode_xts *m, const struct ccmode_ecb *e, const struct ccmode_ecb *tweak) { (void)tweak; *m = xts_d; m->c = e->c; }
+
+/* ---- one block size at a time, keys and vectors given ---- */
+int ccecb_one_shot_explicit(const struct ccmode_ecb *m, size_t key_len, size_t block_size, size_t nblocks, const void *key, const void *in, void *out)
+{
+	if (block_size != m->block_size) return CCERR_PARAMETER;
+	uint64_t ctx[(m->size + 7) / 8];
+	int e = m->init(m, ctx, key_len, key);
+	if (!e) e = m->ecb(ctx, nblocks, in, out);
+	cc_clear(m->size, ctx);
+	return e;
+}
+int cccbc_one_shot_explicit(const struct ccmode_cbc *m, size_t key_len, size_t iv_len, size_t block_size, size_t nblocks, const void *key, const void *iv, const void *in, void *out)
+{
+	if (block_size != m->block_size || (iv_len && iv_len != block_size)) return CCERR_PARAMETER;
+	uint64_t ctx[(m->size + 7) / 8];
+	uint8_t v[16] = { 0 };
+	int e = m->init(m, ctx, key_len, key);
+	if (!e) {
+		if (iv) memcpy(v, iv, block_size);
+		e = m->cbc(ctx, v, nblocks, in, out);
+	}
+	cc_clear(m->size, ctx);
+	return e;
+}

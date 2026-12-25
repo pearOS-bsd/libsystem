@@ -9,6 +9,7 @@ struct gcm {
 	const struct pear_cipher *c; int dec, state; uint32_t used;
 	uint64_t aad_len, len;
 	uint8_t h[16], y[16], j0[16], ctr[16], pad[16], buf[16];
+	uint8_t iv[12]; int own_iv;	/* ccgcm_init_with_iv: the vector ccgcm_inc_iv counts in */
 	uint64_t ks[64];
 };
 static void ghash(struct gcm *g, const void *data, size_t len)
@@ -37,7 +38,7 @@ static int gcm_init(const struct ccmode_gcm *m, void *ctx, size_t len, const voi
 {
 	struct gcm *g = ctx;
 	uint8_t z[16] = { 0 };
-	g->c = m->c; g->dec = m->encdec == CCGCM_DECRYPT;
+	g->c = m->c; g->dec = m->encdec == CCGCM_DECRYPT; g->own_iv = 0;
 	int e = m->c->setkey(g->ks, len, key, 0);
 	if (e) return e;
 	g->c->block(g->ks, 0, z, g->h);
@@ -159,7 +160,7 @@ struct ccm_nonce { uint8_t ctr[16], mac[16], pad[16]; uint32_t mac_used, pad_use
 static int ccm_init(const struct ccmode_ccm *m, void *ctx, size_t len, const void *key)
 {
 	struct ccm *c = ctx;
-	c->c = m->c; c->dec = m->encdec;
+	c->c = m->c; c->dec = !m->encdec;
 	return m->c->setkey(c->ks, len, key, 0);
 }
 static void ccm_mac(struct ccm *c, struct ccm_nonce *n, const uint8_t *p, size_t len)
@@ -225,7 +226,7 @@ static int ccm_finalize(void *ctx, void *nonce, void *mac)
 }
 static int ccm_reset(void *ctx, void *nonce) { (void)ctx; memset(nonce, 0, sizeof(struct ccm_nonce)); return 0; }
 #define CCM(dec) { (sizeof(struct ccm) + 15) & ~15u, 96, 1, ccm_init, ccm_set_iv, ccm_cbcmac, ccm_run, ccm_finalize, ccm_reset, &pear_aes, dec }
-static const struct ccmode_ccm ccm_e = CCM(0), ccm_d = CCM(1);
+static const struct ccmode_ccm ccm_e = CCM(1), ccm_d = CCM(0);
 const struct ccmode_ccm *ccaes_ccm_encrypt_mode(void) { return &ccm_e; }
 const struct ccmode_ccm *ccaes_ccm_decrypt_mode(void) { return &ccm_d; }
 int ccccm_init(const struct ccmode_ccm *m, void *ctx, size_t len, const void *key) { return m->init(m, ctx, len, key); }
@@ -471,3 +472,83 @@ static size_t xts_pad(const struct ccmode_xts *m, const void *ctx, void *tweak, 
 }
 size_t ccpad_xts_encrypt(const struct ccmode_xts *m, const void *ctx, void *tweak, size_t len, const void *in, void *out) { return xts_pad(m, ctx, tweak, len, in, out, 0); }
 size_t ccpad_xts_decrypt(const struct ccmode_xts *m, const void *ctx, void *tweak, size_t len, const void *in, void *out) { return xts_pad(m, ctx, tweak, len, in, out, 1); }
+
+/* ---- modes over a caller's ECB mode ----  the ECB mode must be one of ours (they are what the callers pass) */
+const struct ccmode_gcm *pear_cc_gcm_mode(const struct pear_cipher *c, int dec, struct ccmode_gcm *m)
+{
+	*m = dec ? gcm_d : gcm_e;
+	m->c = c;
+	return m;
+}
+void ccmode_factory_gcm_encrypt(struct ccmode_gcm *m, const struct ccmode_ecb *e) { pear_cc_gcm_mode(e->c, 0, m); }
+void ccmode_factory_gcm_decrypt(struct ccmode_gcm *m, const struct ccmode_ecb *e) { pear_cc_gcm_mode(e->c, 1, m); }
+void ccmode_factory_ccm_encrypt(struct ccmode_ccm *m, const struct ccmode_ecb *e) { *m = ccm_e; m->c = e->c; }
+void ccmode_factory_ccm_decrypt(struct ccmode_ccm *m, const struct ccmode_ecb *e) { *m = ccm_d; m->c = e->c; }
+
+/* GCM with a vector the context keeps: every message after a reset takes the next one (the last 8 bytes count, big endian) */
+int ccgcm_init_with_iv(const struct ccmode_gcm *m, void *ctx, size_t key_len, const void *key, const void *iv)
+{
+	struct gcm *g = ctx;
+	int e = m->init(m, ctx, key_len, key);
+	if (!e) e = m->set_iv(ctx, 12, iv);
+	if (!e) { memcpy(g->iv, iv, 12); g->own_iv = 1; }
+	return e;
+}
+int ccgcm_inc_iv(const struct ccmode_gcm *m, void *ctx, void *iv_out)
+{
+	struct gcm *g = ctx;
+	if (g->state != G_NEW) return CCERR_OUT_OF_ENTROPY;	/* -68: before the reset */
+	if (!g->own_iv) return CCERR_OUT_OF_ENTROPY;
+	for (int i = 11; i >= 4 && !++g->iv[i]; i--) {}
+	memcpy(iv_out, g->iv, 12);
+	return gcm_start(g, 12, g->iv);
+}
+
+/* ---- CCM, the calls over the whole mode ---- */
+size_t ccccm_context_size(const struct ccmode_ccm *m) { return m->size; }
+size_t ccccm_nonce_size(const struct ccmode_ccm *m) { return m->nonce_size; }
+size_t ccccm_block_size(const struct ccmode_ccm *m) { return m->block_size; }
+int ccccm_aad(const struct ccmode_ccm *m, void *ctx, void *nonce, size_t len, const void *data) { return m->cbcmac(ctx, nonce, len, data); }
+int ccccm_encrypt(const struct ccmode_ccm *m, void *ctx, void *nonce, size_t len, const void *in, void *out)
+{
+	return m->encdec != 1 ? CCERR_OUT_OF_ENTROPY : m->ccm(ctx, nonce, len, in, out);	/* -68: the wrong direction */
+}
+int ccccm_decrypt(const struct ccmode_ccm *m, void *ctx, void *nonce, size_t len, const void *in, void *out)
+{
+	return m->encdec != 0 ? CCERR_OUT_OF_ENTROPY : m->ccm(ctx, nonce, len, in, out);
+}
+int ccccm_finalize_and_generate_tag(const struct ccmode_ccm *m, void *ctx, void *nonce, void *tag)
+{
+	return m->encdec != 1 ? CCERR_OUT_OF_ENTROPY : m->finalize(ctx, nonce, tag);
+}
+int ccccm_finalize_and_verify_tag(const struct ccmode_ccm *m, void *ctx, void *nonce, const void *tag)
+{
+	struct ccm_nonce *n = nonce;
+	uint8_t t[16];
+	if (m->encdec != 0) return CCERR_OUT_OF_ENTROPY;
+	int e = m->finalize(ctx, nonce, t);
+	if (e) return e;
+	if (cc_cmp_safe(n->tag_len, t, tag)) { cc_clear(n->tag_len, t); return CCERR_INTEGRITY; }
+	return 0;
+}
+static int ccm_whole(const struct ccmode_ccm *m, int dir, size_t key_len, const void *key, size_t nonce_len, const void *iv, size_t len, const void *in, void *out,
+	size_t aad_len, const void *aad, size_t tag_len, void *tag)
+{
+	struct ccm c;
+	struct ccm_nonce n;
+	int e;
+	if (dir >= 0 && m->encdec != dir) return CCERR_OUT_OF_ENTROPY;
+	e = m->init(m, &c, key_len, key);
+	if (!e) e = m->set_iv(&c, &n, nonce_len, iv, tag_len, aad_len, len);
+	if (!e) e = m->cbcmac(&c, &n, aad_len, aad);
+	if (!e) e = m->ccm(&c, &n, len, in, out);
+	if (!e) e = dir ? m->finalize(&c, &n, tag) : ccccm_finalize_and_verify_tag(m, &c, &n, tag);
+	cc_clear(sizeof c, &c);
+	cc_clear(sizeof n, &n);
+	return e;
+}
+#define CCM_ARGS size_t key_len, const void *key, size_t nonce_len, const void *iv, size_t len, const void *in, void *out, size_t aad_len, const void *aad, size_t tag_len, void *tag
+#define CCM_PASS key_len, key, nonce_len, iv, len, in, out, aad_len, aad, tag_len, tag
+int ccccm_one_shot(const struct ccmode_ccm *m, CCM_ARGS) { return ccm_whole(m, -1, CCM_PASS); }
+int ccccm_one_shot_encrypt(const struct ccmode_ccm *m, CCM_ARGS) { return ccm_whole(m, 1, CCM_PASS); }
+int ccccm_one_shot_decrypt(const struct ccmode_ccm *m, CCM_ARGS) { return ccm_whole(m, 0, CCM_PASS); }

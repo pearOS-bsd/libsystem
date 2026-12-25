@@ -187,7 +187,8 @@ static void md2_final(const struct ccdigest_info *di, void *ctx, unsigned char *
 }
 
 /* Keccak-f[1600] and the SHA-3 padding (FIPS 202) */
-static void keccak(uint64_t *a)
+void pear_keccak(uint64_t *a);
+void pear_keccak(uint64_t *a)
 {
 	static const uint8_t rot[24] = { 1,3,6,10,15,21,28,36,45,55,2,14,27,41,56,8,25,43,62,18,39,61,20,44 };
 	static const uint8_t pi[24] = { 10,7,11,17,18,3,5,16,8,21,24,4,15,23,19,13,12,2,20,14,22,9,6,1 };
@@ -211,7 +212,7 @@ static void sha3_c(uint64_t *a, size_t n, const uint8_t *d, size_t rate)
 {
 	for (; n--; d += rate) {
 		for (size_t i = 0; i < rate / 8; i++) a[i] ^= br_dec64le(d + 8 * i);
-		keccak(a);
+		pear_keccak(a);
 	}
 }
 static void sha3_final(const struct ccdigest_info *di, void *ctx, unsigned char *out)
@@ -263,3 +264,15 @@ typedef struct { const unsigned char *oid; } ccoid_t;
 size_t ccoid_size(ccoid_t o) { return 2 + o.oid[1]; }
 const unsigned char *ccoid_payload(ccoid_t o) { return o.oid + 2; }
 bool ccoid_equal(ccoid_t a, ccoid_t b) { return a.oid == b.oid || (a.oid && b.oid && a.oid[1] == b.oid[1] && !memcmp(a.oid, b.oid, ccoid_size(a))); }
+
+/* the first digest of the list (a NULL ends it) with this OID */
+#include <stdarg.h>
+const struct ccdigest_info *ccdigest_oid_lookup(ccoid_t oid, ...)
+{
+	va_list ap;
+	const struct ccdigest_info *di;
+	va_start(ap, oid);
+	while ((di = va_arg(ap, const struct ccdigest_info *)) && !ccoid_equal((ccoid_t){ di->oid }, oid)) {}
+	va_end(ap);
+	return di;
+}

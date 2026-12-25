@@ -130,6 +130,18 @@ const struct ccmode_siv *name(void) \
 SIV_MODE(ccaes_siv_encrypt_mode, siv_encrypt)
 SIV_MODE(ccaes_siv_decrypt_mode, siv_decrypt)
 
+void ccmode_factory_siv_encrypt(struct ccmode_siv *m, const struct ccmode_cbc *cbc, const struct ccmode_ctr *ctr)
+{
+	*m = *ccaes_siv_encrypt_mode(); m->cbc = cbc; m->ctr = ctr;
+}
+void ccmode_factory_siv_decrypt(struct ccmode_siv *m, const struct ccmode_cbc *cbc, const struct ccmode_ctr *ctr)
+{
+	*m = *ccaes_siv_decrypt_mode(); m->cbc = cbc; m->ctr = ctr;
+}
+size_t ccsiv_context_size(const struct ccmode_siv *mode) { return mode->size; }
+size_t ccsiv_block_size(const struct ccmode_siv *mode) { return mode->block_size; }
+int ccsiv_reset(const struct ccmode_siv *mode, void *ctx) { return mode->reset(ctx); }
+
 int ccsiv_init(const struct ccmode_siv *mode, void *ctx, size_t key_len, const void *key) { return mode->init(mode, ctx, key_len, key); }
 int ccsiv_set_nonce(const struct ccmode_siv *mode, void *ctx, size_t len, const void *nonce) { return mode->set_nonce(ctx, len, nonce); }
 int ccsiv_aad(const struct ccmode_siv *mode, void *ctx, size_t len, const void *data) { return mode->aad(ctx, len, data); }
