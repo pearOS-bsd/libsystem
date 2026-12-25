@@ -20,6 +20,10 @@ done; ls x86_64/*.S | sed "s|^|$BI/|"; echo $BI/int_util.c; echo $BI/clear_cache
 n=$(ls $B/*.err 2>/dev/null | wc -l | tr -d ' '); echo "libcompiler_rt: $(ls $B/*.o | wc -l | tr -d ' ') objects, $n failed"
 [ "$n" = 0 ] || { for e in $B/*.err; do echo "== $e"; head -5 $e; done; }
 rm -f $B/*.err
+# ___chkstk_darwin: Apple's library hands out libsystem_pthread's ____chkstk_darwin under this name; ld64.lld cannot rename what it
+# re-exports, so a jump (the routine takes its argument in %rax and keeps every register, and so does this)
+printf '.text\n.globl ___chkstk_darwin\n___chkstk_darwin:\n\tjmp ____chkstk_darwin\n' > $B/chkstk.s
+$CC --target=x86_64-apple-macosx14.0 -c $B/chkstk.s -o $B/chkstk_darwin.o || exit 1
 $LD -arch x86_64 -platform_version macos 14.0 14.0 -dylib --error-limit=0 -install_name /usr/lib/system/libcompiler_rt.dylib -compatibility_version 1 -current_version 103 \
 	-undefined dynamic_lookup -o $OUT/usr/lib/system/libcompiler_rt.dylib $B/*.o || exit 1
 echo "built: libcompiler_rt.dylib, $($NM -gU $OUT/usr/lib/system/libcompiler_rt.dylib | wc -l | tr -d ' ') exports"
