@@ -681,3 +681,55 @@ int ccec_generate_key_from(ccec_const_cp_t cp, struct ccrng_state *rng, ccec_pub
 	BN_clear_free(k);
 	return e;
 }
+
+/* r = k times the point q (the base point when q is NULL) plus the point s (nothing when s is NULL); r, q and s are affine x and y words.
+ * Not exported by macOS: for ccckg. */
+int ccec_point_combine(ccec_const_cp_t cp, cc_unit *r, const cc_unit *k, const cc_unit *q, const cc_unit *s)
+{
+	EC_GROUP *g = group_of(cp);
+	BN_CTX *c = BN_CTX_new();
+	cc_size n = cp->n;
+	BIGNUM *d = bn_of(k, n), *x = BN_new(), *y = BN_new();
+	EC_POINT *Q = EC_POINT_new(g), *S = EC_POINT_new(g), *R = EC_POINT_new(g);
+	int ok = 1;
+	if (q) {
+		BIGNUM *qx = bn_of(q, n), *qy = bn_of(q + n, n);
+		ok = EC_POINT_set_affine_coordinates(g, Q, qx, qy, c);
+		BN_free(qx); BN_free(qy);
+	}
+	ok = ok && EC_POINT_mul(g, R, q ? NULL : d, q ? Q : NULL, q ? d : NULL, c);
+	if (ok && s) {
+		BIGNUM *sx = bn_of(s, n), *sy = bn_of(s + n, n);
+		ok = EC_POINT_set_affine_coordinates(g, S, sx, sy, c) && EC_POINT_add(g, R, R, S, c);
+		BN_free(sx); BN_free(sy);
+	}
+	ok = ok && !EC_POINT_is_at_infinity(g, R) && EC_POINT_get_affine_coordinates(g, R, x, y, c);
+	if (ok) {
+		words_of(r, n, x);
+		words_of(r + n, n, y);
+	}
+	BN_clear_free(d); BN_free(x); BN_free(y);
+	EC_POINT_free(Q); EC_POINT_free(S); EC_POINT_free(R);
+	BN_CTX_free(c);
+	EC_GROUP_free(g);
+	return ok ? 0 : CCERR_PARAMETER;
+}
+
+/* r = a + b mod the order; fails unless a is in [1, order) */
+int ccec_scalar_add(ccec_const_cp_t cp, cc_unit *r, const cc_unit *a, const cc_unit *b)
+{
+	const struct cczp *q = ec_zq(cp);
+	BN_CTX *c = BN_CTX_new();
+	BIGNUM *o = bn_of(q->ccn, q->n), *x = bn_of(a, cp->n), *y = bn_of(b, cp->n);
+	int e = CCERR_PARAMETER;
+	if (!BN_is_zero(x) && BN_cmp(x, o) < 0 && BN_mod_add(x, x, y, o, c)) {
+		words_of(r, cp->n, x);
+		e = 0;
+	}
+	BN_free(o); BN_clear_free(x); BN_clear_free(y);
+	BN_CTX_free(c);
+	return e;
+}
+
+/* the draws macOS makes to blind, for code outside this file */
+int ccec_blinding_draws(ccec_const_cp_t cp, struct ccrng_state *rng, const char *what) { return spend(cp, rng, what); }
