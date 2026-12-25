@@ -536,6 +536,116 @@ helper(void)
 	}
 }
 
+/* the UUID cache: the interposer gives the file instead of the one in /Library/Preferences */
+static void
+uuids(void)
+{
+	void (*set_reply)(xpc_object_t (*)(xpc_object_t)) = dlsym(RTLD_DEFAULT, "ne_test_set_reply");
+	print_object = dlsym(RTLD_DEFAULT, "ne_test_print");
+	if (set_reply == NULL) {
+		printf("no interposer\n");
+		return;
+	}
+	set_reply(reply_to);
+	F(xpc_object_t, copy_cached_uuids_for_bundle_identifier, const char *, bool);
+	F(xpc_object_t, copy_cached_bundle_identifier_for_uuid, const unsigned char *);
+	F(xpc_object_t, copy_uuid_cache, void);
+	F(void, force_reset_uuid_cache, void);
+	F(char *, session_copy_os_version_string, void);
+	F(bool, session_get_boot_session_uuid, unsigned char *);
+	F(xpc_object_t, copy_signing_identifier_for_pid, int);
+	F(xpc_object_t, copy_signature_info_for_pid, int);
+	N(xpc_object_t, CacheCopyAppUUIDMapping, const char *, const char *);
+	N(xpc_object_t, CacheCopyAppUUIDMappingExtended, const char *, const char *, bool);
+	N(xpc_object_t, CacheCopyAppUUIDMappingForUIDExtended, unsigned, const char *, const char *, bool);
+	N(xpc_object_t, CacheCopySigningIdentifierMapping, const unsigned char *);
+	const bool *read_flag = dlsym(lib, "g_ne_read_uuid_cache"), *hit_flag = dlsym(lib, "g_ne_uuid_cache_hit");
+
+	unsigned char boot[16] = { 0 };
+	char *version = session_copy_os_version_string();
+	printf("version %s boot %d\n", version, session_get_boot_session_uuid(boot));
+	show("self", copy_signing_identifier_for_pid(getpid()));
+	show("launchd", copy_signing_identifier_for_pid(1));
+	show("none", copy_signing_identifier_for_pid(99999));
+	show("info", copy_signature_info_for_pid(getpid()));
+	show("info", copy_signature_info_for_pid(99999));
+
+	static const char path[] = "/tmp/ne_uuidcache.plist";
+	setenv("NE_TEST_UUIDCACHE", path, 1);
+	static const char *const identifiers[] = { "com.a", "com.a.longer", "com.b", "com.empty", "com.bad",
+	    "com.syn", "com.both", "com.missing" };
+	unsigned char u[4][16];
+	for (int i = 0; i < 4; i++)
+		memset(u[i], i + 1, 16);
+
+	for (int c = 0; c < 8; c++) {
+		printf("== cache %d\n", c);
+		FILE *f = fopen(path, "w");
+		fprintf(f, "<?xml version=\"1.0\"?><plist version=\"1.0\"><dict>");
+		if (c != 1)
+			fprintf(f, "<key>os-version</key><string>%s</string>", c == 2 ? "wrong" : version);
+		if (c != 3) {
+			fprintf(f, "<key>boot-uuid</key><data>");
+			/* base64 of the 16 bytes */
+			unsigned char b[18] = { 0 };
+			memcpy(b, boot, 16);
+			if (c == 4)
+				b[0] ^= 1;
+			static const char t[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+			for (int i = 0; i < 18; i += 3) {
+				unsigned v = b[i] << 16 | b[i + 1] << 8 | b[i + 2];
+				char q[5] = { t[v >> 18], t[v >> 12 & 63], t[v >> 6 & 63], t[v & 63], 0 };
+				if (i == 15)
+					q[2] = q[3] = '=';
+				fputs(q, f);
+			}
+			fprintf(f, "</data>");
+		}
+		const char *u1 = "AQEBAQEBAQEBAQEBAQEBAQ==", *u2 = "AgICAgICAgICAgICAgICAg==",
+		    *u3 = "AwMDAwMDAwMDAwMDAwMDAw==";
+		if (c != 5)
+			fprintf(f,
+			    "<key>uuid-mappings</key><dict><key>com.a.longer</key><array><data>%s</data></array>"
+			    "<key>com.a</key><array><data>%s</data><data>%s</data></array>"
+			    "<key>com.b</key><array><data>%s</data></array><key>com.empty</key><array/>"
+			    "<key>com.bad</key><array><string>no</string></array><key>com.both</key><array/></dict>",
+			    u1, u1, u2, u2);
+		fprintf(f, "<key>synthesized-uuid-mappings</key><dict><key>com.syn</key><data>%s</data>"
+		    "<key>com.both</key><data>%s</data></dict></dict></plist>", u3, u3);
+		if (c == 6)
+			for (int i = 0; i < 0x20000; i++)
+				fputc(' ', f);
+		if (c == 7)
+			rewind(f), fprintf(f, "garbage");
+		fclose(f);
+		force_reset_uuid_cache();
+		show("cache", copy_uuid_cache() != NULL ? xpc_string_create("read") : NULL);
+		for (size_t i = 0; i < sizeof(identifiers) / sizeof(identifiers[0]); i++)
+			for (int syn = 0; syn < 2; syn++) {
+				force_reset_uuid_cache();
+				printf("%s %d ", identifiers[i], syn);
+				print_object(copy_cached_uuids_for_bundle_identifier(identifiers[i], syn));
+				printf(" %d %d\n", *read_flag, *hit_flag);
+			}
+		for (int i = 0; i < 4; i++) {
+			show("identifier", copy_cached_bundle_identifier_for_uuid(u[i]));
+			printf("flags %d %d\n", *read_flag, *hit_flag);
+			show("mapping", CacheCopySigningIdentifierMapping(u[i]));
+		}
+		for (mode = 0; mode < 8; mode += 7) {
+			show("app", CacheCopyAppUUIDMapping("com.a", NULL));
+			show("app", CacheCopyAppUUIDMapping("com.empty", NULL));
+			show("app", CacheCopyAppUUIDMapping("com.bad", NULL));
+			show("app", CacheCopyAppUUIDMapping("com.missing", NULL));
+			show("app", CacheCopyAppUUIDMapping("com.a", "/bin/ls"));
+			show("app", CacheCopyAppUUIDMappingExtended("com.missing", NULL, true));
+			show("app", CacheCopyAppUUIDMappingForUIDExtended(501, "com.missing", "/bin/ls", true));
+			show("app", CacheCopyAppUUIDMapping(NULL, NULL));
+		}
+	}
+	unlink(path);
+}
+
 int
 main(int argc, char **argv)
 {
@@ -548,7 +658,8 @@ main(int argc, char **argv)
 		const char *name;
 		void (*run)(void);
 	} sections[] = { { "trie", trie }, { "simple", simple }, { "sockets", sockets },
-	    { "data", data }, { "helper", helper } };
+	    { "data", data }, { "helper", helper },
+	    { "uuids", uuids } };
 	for (size_t i = 0; i < sizeof(sections) / sizeof(sections[0]); i++)
 		if (strcmp(argv[1], "all") == 0 || strcmp(argv[1], sections[i].name) == 0)
 			sections[i].run();

@@ -21,4 +21,7 @@ xpc_object_t NEHelperCopyResponse(xpc_object_t);
 
 bool ne_session_set_socket_context_attribute(int, const char *);
 bool ne_session_is_safeboot(void);
+char *ne_session_copy_os_version_string(void);
+bool ne_session_get_boot_session_uuid(unsigned char *);
+void ne_force_reset_uuid_cache(void);
 #endif

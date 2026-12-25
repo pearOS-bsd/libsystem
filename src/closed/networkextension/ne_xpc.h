@@ -75,4 +75,7 @@ xpc_object_t xpc_string_create(const char *);
 const char *xpc_string_get_string_ptr(xpc_object_t);
 xpc_object_t xpc_uuid_create(const unsigned char *);
 int xpc_fd_dup(xpc_object_t);
+xpc_object_t xpc_data_create(const void *, size_t);
+const void *xpc_data_get_bytes_ptr(xpc_object_t);
+size_t xpc_data_get_length(xpc_object_t);
 #endif

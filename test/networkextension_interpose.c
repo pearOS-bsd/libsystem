@@ -6,6 +6,8 @@
 #include <Block.h>
 #include <dispatch/dispatch.h>
 #include <xpc/xpc.h>
+#include <fcntl.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -117,6 +119,21 @@ send_only(xpc_connection_t c, xpc_object_t m)
 	answer(c, m, "send");
 }
 
+/* nehelper's UUID cache is read from the file the test names */
+static int
+open_other(const char *path, int flags, ...)
+{
+	va_list ap;
+	va_start(ap, flags);
+	int mode = va_arg(ap, int);
+	va_end(ap);
+	const char *other = getenv("NE_TEST_UUIDCACHE");
+	if (other != NULL && strcmp(path, "/Library/Preferences/com.apple.networkextension.uuidcache.plist") == 0)
+		path = other;
+	return open(path, flags, mode);
+}
+
+INTERPOSE(open_other, open)
 INTERPOSE(send_sync, xpc_connection_send_message_with_reply_sync)
 INTERPOSE(send_reply, xpc_connection_send_message_with_reply)
 INTERPOSE(send_only, xpc_connection_send_message)
