@@ -8,6 +8,7 @@
 #define CS_OPS_IDENTITY		11
 #define CS_OPS_TEAMID		14
 
+kern_return_t mach_port_deallocate(ipc_space_t, mach_port_name_t);
 int sandbox_check_by_audit_token(cm_audit_token, const char *, int);
 
 /* pid is val[5], the effective user val[1], the effective group val[2] */
