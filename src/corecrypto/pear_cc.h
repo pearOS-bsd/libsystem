@@ -70,6 +70,8 @@ struct ccmode_ctr { size_t size, block_size, ecb_block_size; int (*init)(const s
 	int (*ctr)(void *, size_t, const void *, void *); const struct pear_cipher *c; };
 struct ccmode_xts { size_t size, tweak_size, block_size; int (*init)(const struct ccmode_xts *, void *, size_t, const void *, const void *); void (*key_sched)(const struct ccmode_xts *, void *, size_t, const void *, const void *);
 	int (*set_tweak)(const void *, void *, const void *); void *(*xts)(const void *, void *, size_t, const void *, void *); const struct pear_cipher *c; int dec; };
+#define CCGCM_ENCRYPT 0x3e29db	/* the values of mode->encdec, as macOS has them */
+#define CCGCM_DECRYPT 0x13337
 struct ccmode_gcm { size_t size; int encdec; size_t block_size; int (*init)(const struct ccmode_gcm *, void *, size_t, const void *); int (*set_iv)(void *, size_t, const void *); int (*gmac)(void *, size_t, const void *);
 	int (*gcm)(void *, size_t, const void *, void *); int (*finalize)(void *, size_t, void *); int (*reset)(void *); const struct pear_cipher *c; };
 struct ccmode_ccm { size_t size, nonce_size, block_size; int (*init)(const struct ccmode_ccm *, void *, size_t, const void *); int (*set_iv)(void *, void *, size_t, const void *, size_t, size_t, size_t);

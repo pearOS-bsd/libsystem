@@ -37,7 +37,7 @@ static int gcm_init(const struct ccmode_gcm *m, void *ctx, size_t len, const voi
 {
 	struct gcm *g = ctx;
 	uint8_t z[16] = { 0 };
-	g->c = m->c; g->dec = m->encdec;
+	g->c = m->c; g->dec = m->encdec == CCGCM_DECRYPT;
 	int e = m->c->setkey(g->ks, len, key, 0);
 	if (e) return e;
 	g->c->block(g->ks, 0, z, g->h);
@@ -113,7 +113,7 @@ static int gcm_finalize(void *ctx, size_t tag_len, void *tag)
 	return e;
 }
 #define GCM(dec) { (sizeof(struct gcm) + 15) & ~15u, dec, 1, gcm_init, gcm_set_iv, gcm_aad, gcm_run, gcm_finalize, gcm_reset, &pear_aes }
-static const struct ccmode_gcm gcm_e = GCM(0), gcm_d = GCM(1);
+static const struct ccmode_gcm gcm_e = GCM(CCGCM_ENCRYPT), gcm_d = GCM(CCGCM_DECRYPT);
 const struct ccmode_gcm *ccaes_gcm_encrypt_mode(void) { return &gcm_e; }
 const struct ccmode_gcm *ccaes_gcm_decrypt_mode(void) { return &gcm_d; }
 
