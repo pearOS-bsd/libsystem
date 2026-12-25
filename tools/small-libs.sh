@@ -58,7 +58,10 @@ for n in libcorecrypto libmacho libsystem_collections libquarantine libcopyfile 
 		sh $R/src/commoncrypto/openssl.sh $W "$CC" "$CFL" $AR /usr/local/llvm21/bin/llvm-ranlib || exit 1
 		LD_EXTRA=$W/openssl/libcrypto.a build libcommonCrypto 600 "-I$B/cc-inc -I$W/openssl/include -I$R/src/commoncrypto/shim-cn -I$CCR/libcn -idirafter $CCR/lib -I$R/src/commoncrypto/shim -I$D/src/include/shim -I$S3 -I$W/libplatform/private -Wno-implicit-function-declaration" $R/src/commoncrypto/*.c $CCR/libcn/*.c $R/upstream/freebsd-md/md4c.c $R/upstream/freebsd-md/md5c.c $S3/sha1.c $S3/sha256c.c $S3/sha512c.c ;;
 	libsystem_notify) sh $R/tools/notify.sh $D $W $OUT || echo "libsystem_notify: not built" ;;
-	libsystem_dnssd) M=$W/mDNSResponder/mDNSShared; build libsystem_dnssd 2881 "-I$M -I$W/mDNSResponder/mDNSCore -I$W/mDNSResponder/mDNSMacOSX -DMDNS_NO_STRICT=1 -DMDNS_DEBUGMSGS=0" $M/dnssd_clientstub.c $M/dnssd_clientlib.c $M/dnssd_errstring.c $M/dnssd_ipc.c ;;
+	libsystem_dnssd) M=$W/mDNSResponder/mDNSShared; rm -rf $B/dnssd-src; mkdir -p $B/dnssd-src
+		# Apple's client stub with the SPI of 26.7.2 added (src/libdnssd)
+		python3 $R/src/libdnssd/patch.py $M/dnssd_clientstub.c $B/dnssd-src/dnssd_clientstub.c || exit 1
+		build libsystem_dnssd 2881 "-I$M -I$W/mDNSResponder/mDNSCore -I$W/mDNSResponder/mDNSMacOSX -DMDNS_NO_STRICT=1 -DMDNS_DEBUGMSGS=0 -fblocks -I$R/src/libdnssd -idirafter $W/libsystem-obj/inc" $B/dnssd-src/dnssd_clientstub.c $M/dnssd_clientlib.c $M/dnssd_errstring.c $M/dnssd_ipc.c ;;
 	libsystem_collections) build libsystem_collections 1 "-I$B/inc -I$W/Libc/collections/Source" $W/Libc/collections/Source/collections_map.c $W/Libc/collections/Source/collections_set.c ;;
 	libquarantine) build libquarantine 1 "-fblocks -I$R/src/closed/include" $R/src/closed/quarantine/*.c ;;
 	libsystem_coreservices) build libsystem_coreservices 129 "-I$R/src/closed/coreservices" $R/src/closed/coreservices/*.c ;;
