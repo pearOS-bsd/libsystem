@@ -117,7 +117,7 @@ static int ctr_run(void *ctx, size_t n, const void *in, void *out)
 	const uint8_t *i = in;
 	uint8_t *o = out;
 	for (; n--; i++, o++) {
-		if (!s->used) { s->c->block(s->ks, 0, s->iv, s->pad); ctr_inc(s->iv, s->c->bs); }
+		if (!s->used) { s->c->block(s->ks, 0, s->iv, s->pad); ctr_inc(s->iv + s->c->bs - 8, 8); }	/* Apple counts in the last 64 bits */
 		*o = *i ^ s->pad[s->used];
 		s->used = (s->used + 1) % s->c->bs;
 	}
@@ -125,7 +125,7 @@ static int ctr_run(void *ctx, size_t n, const void *in, void *out)
 }
 
 /* the descriptors: the size depends on the key schedule, so they are built at load time */
-#define CIPHERS(X) X(ccaes, pear_aes, sizeof(br_ks_max)) X(ccdes, pear_des, 400) X(ccdes3, pear_des3, 400) X(ccblowfish, pear_blowfish, 4168) X(cccast, pear_cast, 132) X(ccrc2, pear_rc2, 128)
+#define CIPHERS(X) X(ccaes, pear_aes, sizeof(br_ks_max)) X(ccdes, pear_des, 1160) X(ccdes3, pear_des3, 1160) X(ccblowfish, pear_blowfish, 4168) X(cccast, pear_cast, 132) X(ccrc2, pear_rc2, 128)
 typedef uint8_t br_ks_max[512];
 #define MODES(p, C, ks) \
 	static const struct ccmode_ecb p##_ecb_e = { SIZE(ks), 0, ecb_init, ecb_run, &C, 0 }; \
@@ -149,7 +149,7 @@ CIPHERS(MODES)
 CIPHERS(GETTERS)
 #define CTR8(p, C, ks) const struct ccmode_ctr *p##_ctr_crypt_mode(void) { static const struct ccmode_ctr m = { SIZE(ks), 1, 8, ctr_init, ctr_setctr, ctr_run, &C }; return &m; }
 const struct ccmode_ctr *ccaes_ctr_crypt_mode(void) { static const struct ccmode_ctr m = { SIZE(sizeof(br_ks_max)), 1, 16, ctr_init, ctr_setctr, ctr_run, &pear_aes }; return &m; }
-CTR8(ccdes, pear_des, 400) CTR8(ccdes3, pear_des3, 400) CTR8(ccblowfish, pear_blowfish, 4168) CTR8(cccast, pear_cast, 132) CTR8(ccrc2, pear_rc2, 128)
+CTR8(ccdes, pear_des, 1160) CTR8(ccdes3, pear_des3, 1160) CTR8(ccblowfish, pear_blowfish, 4168) CTR8(cccast, pear_cast, 132) CTR8(ccrc2, pear_rc2, 128)
 
 /* the processor-specific names of Apple's AES: the same mode */
 #define ALIAS(T, name, of) const struct T *name(void) { return of(); }
