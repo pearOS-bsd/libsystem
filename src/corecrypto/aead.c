@@ -228,6 +228,12 @@ static int ccm_reset(void *ctx, void *nonce) { (void)ctx; memset(nonce, 0, sizeo
 static const struct ccmode_ccm ccm_e = CCM(0), ccm_d = CCM(1);
 const struct ccmode_ccm *ccaes_ccm_encrypt_mode(void) { return &ccm_e; }
 const struct ccmode_ccm *ccaes_ccm_decrypt_mode(void) { return &ccm_d; }
+int ccccm_init(const struct ccmode_ccm *m, void *ctx, size_t len, const void *key) { return m->init(m, ctx, len, key); }
+int ccccm_set_iv(const struct ccmode_ccm *m, void *ctx, void *nonce, size_t nonce_len, const void *iv, size_t tag_len, size_t aad_len, size_t len) { return m->set_iv(ctx, nonce, nonce_len, iv, tag_len, aad_len, len); }
+int ccccm_cbcmac(const struct ccmode_ccm *m, void *ctx, void *nonce, size_t len, const void *data) { return m->cbcmac(ctx, nonce, len, data); }
+int ccccm_update(const struct ccmode_ccm *m, void *ctx, void *nonce, size_t len, const void *in, void *out) { return m->ccm(ctx, nonce, len, in, out); }
+int ccccm_finalize(const struct ccmode_ccm *m, void *ctx, void *nonce, void *mac) { return m->finalize(ctx, nonce, mac); }
+int ccccm_reset(const struct ccmode_ccm *m, void *ctx, void *nonce) { return m->reset(ctx, nonce); }
 
 /* ---- CMAC ----  over a CBC mode; the context is this header and then the mode's */
 struct cmac { const struct ccmode_cbc *m; uint64_t used; uint8_t buf[16], iv[16]; uint64_t ctx[]; };
@@ -300,37 +306,6 @@ int cccmac_one_shot_verify(const struct ccmode_cbc *m, size_t key_len, const voi
 	int e = cccmac_one_shot_generate(m, key_len, key, len, data, mac_len, t);
 	if (!e && cc_cmp_safe(mac_len, t, mac)) e = CCERR_INTEGRITY;
 	return e;
-}
-
-/* NIST SP 800-108 counter mode over CMAC: [i]32 || label || 0x00 || context || [L]32 */
-static int ctr_cmac(const struct ccmode_cbc *m, size_t kdk_len, const void *kdk, size_t label_len, const void *label, int split, size_t ctx_len, const void *context, size_t dk_len, size_t l_len, void *dk)
-{
-	uint64_t ctx[(sizeof(struct cmac) + m->size + 7) / 8];
-	uint8_t t[16], n4[4], l4[4], zero = 0, *out = dk;
-	if (!dk_len || dk_len > 0xffffffffULL / 8 || (l_len != 4 && split)) return CCERR_PARAMETER;
-	br_enc32be(l4, dk_len * 8);
-	for (uint32_t i = 1; dk_len; i++) {
-		br_enc32be(n4, i);
-		int e = cccmac_init(m, ctx, kdk_len, kdk);
-		if (e) return e;
-		cccmac_update(ctx, 4, n4);
-		cccmac_update(ctx, label_len, label);
-		if (split) { cccmac_update(ctx, 1, &zero); cccmac_update(ctx, ctx_len, context); cccmac_update(ctx, 4, l4); }
-		cccmac_final_generate(ctx, m->block_size, t);
-		size_t n = dk_len < m->block_size ? dk_len : m->block_size;
-		memcpy(out, t, n);
-		out += n; dk_len -= n;
-	}
-	cc_clear(sizeof ctx, ctx);
-	return 0;
-}
-int ccnistkdf_ctr_cmac(const struct ccmode_cbc *m, size_t kdk_len, const void *kdk, size_t label_len, const void *label, size_t ctx_len, const void *context, size_t dk_len, size_t l_len, void *dk)
-{
-	return ctr_cmac(m, kdk_len, kdk, label_len, label, 1, ctx_len, context, dk_len, l_len, dk);
-}
-int ccnistkdf_ctr_cmac_fixed(const struct ccmode_cbc *m, size_t kdk_len, const void *kdk, size_t fixed_len, const void *fixed, size_t dk_len, void *dk)
-{
-	return ctr_cmac(m, kdk_len, kdk, fixed_len, fixed, 0, 0, 0, dk_len, 4, dk);
 }
 
 /* ---- key wrap (RFC 3394), over an ECB mode in the matching direction ---- */
@@ -435,7 +410,12 @@ static size_t cts(const struct ccmode_cbc *m, void *ctx, void *iv, size_t len, c
 	uint8_t *o = out, a[16] = { 0 }, b[16], x[16], z[16] = { 0 };
 	if (len < bs) return 0;
 	size_t d = len % bs ? len % bs : bs, head = (len - 1) / bs - (len > bs);	/* blocks before the last two */
-	if (len == bs) { m->cbc(ctx, iv, 1, i, o); return len; }
+	if (len == bs) {	/* one block: Apple passes it through CBC and then through the cipher once more (measured on macOS 26.7.2) */
+		m->cbc(ctx, dec ? z : iv, 1, i, a);
+		m->cbc(ctx, dec ? iv : z, 1, a, o);
+		if (!dec) memcpy(iv, o, bs);
+		return len;
+	}
 	m->cbc(ctx, iv, head, i, o);
 	i += head * bs; o += head * bs;
 	int swap = cs == 3 || (cs == 2 && d != bs);
@@ -457,7 +437,7 @@ static size_t cts(const struct ccmode_cbc *m, void *ctx, void *iv, size_t len, c
 		for (size_t k = 0; k < d; k++) x[k] ^= tail[k];
 		m->cbc(ctx, iv, 1, a, o);
 		memcpy(o + bs, x, d);
-		memcpy(iv, cb, bs);
+		if (d == bs) memcpy(iv, cb, bs);	/* with a partial block Apple leaves the block before as the vector */
 	}
 	return len;
 }

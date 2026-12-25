@@ -31,7 +31,7 @@ static void aes_block(const void *p, int dec, const void *in, void *out)
 	memcpy(out, b, 16);
 }
 
-struct des_ks { unsigned rounds; uint32_t sk[96]; };
+struct des_ks { unsigned rounds; uint32_t sk[288]; };
 static int des_setkey(void *p, size_t len, const void *key, int dec)
 {
 	struct des_ks *k = p;

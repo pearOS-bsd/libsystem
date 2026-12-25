@@ -20,7 +20,7 @@ int ccn_cmpn(cc_size ns, const cc_unit *s, cc_size nt, const cc_unit *t)
 int ccn_read_uint(cc_size n, cc_unit *r, size_t len, const uint8_t *data)
 {
 	while (len && !*data) data++, len--;
-	if (len > n * 8) return -1;
+	if (len > n * 8) return CCERR_PARAMETER;
 	memset(r, 0, n * 8);
 	for (size_t i = 0; i < len; i++) r[i / 8] |= (cc_unit)data[len - 1 - i] << (8 * (i % 8));
 	return 0;
@@ -41,7 +41,16 @@ size_t ccn_write_uint_padded(cc_size n, const cc_unit *s, size_t out_size, uint8
 	return pad;
 }
 
-void ccn_write_uint(cc_size n, const cc_unit *s, size_t out_size, void *out) { ccn_write_uint_padded(n, s, out_size, out); }
+/* left-aligned: the number's own bytes (at most out_size of them), nothing else written */
+void ccn_write_uint(cc_size n, const cc_unit *s, size_t out_size, void *out)
+{
+	size_t len = ccn_write_uint_size(n, s), count = len < out_size ? len : out_size;
+
+	for (size_t i = 0; i < count; i++) {
+		size_t k = len - 1 - i;
+		((uint8_t *)out)[i] = s[k / 8] >> (8 * (k % 8));
+	}
+}
 
 /* the two's complement form of a non-negative number: a zero byte first when the top bit is set, and for zero */
 size_t ccn_write_int_size(cc_size n, const cc_unit *s) { return ccn_bitlen(n, s) / 8 + 1; }

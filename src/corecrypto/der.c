@@ -113,6 +113,7 @@ const uint8_t *ccder_decode_tag(ccder_tag *tag, const uint8_t *der, const uint8_
 }
 static const uint8_t *decode_len(size_t *len, const uint8_t *der, const uint8_t *end, int strict)
 {
+	if (len) *len = 0;
 	if (!der || der >= end) return NULL;
 	size_t v = *der++;
 	if (v >= 128) {
@@ -155,7 +156,7 @@ static const uint8_t *decode_mag(const uint8_t **mag, size_t *mlen, const uint8_
 	der = decode_tl(INTEGER, &len, der, end, strict);
 	if (!der || !len || (der[0] & 0x80)) return NULL;
 	const uint8_t *next = der + len;
-	if (len > 1 && !der[0] && strict && !(der[1] & 0x80)) return NULL;
+	if (len > 1 && !der[0] && !(der[1] & 0x80)) return NULL;
 	while (len && !*der) der++, len--;
 	*mag = der; *mlen = len;
 	return next;
@@ -200,9 +201,9 @@ const uint8_t *ccder_decode_bitstring(const uint8_t **bits, size_t *bit_count, c
 {
 	size_t len;
 	der = decode_tl(BITSTRING, &len, der, end, 0);
-	if (!der || !len || der[0] > 7 || (len == 1 && der[0])) return NULL;
+	if (!der || !len || der[0] > 7) return NULL;
 	*bits = der + 1;
-	*bit_count = (len - 1) * 8 - der[0];
+	*bit_count = len > 1 ? (len - 1) * 8 - der[0] : 0;
 	return der + len;
 }
 const uint8_t *ccder_decode_oid(const uint8_t **oid, const uint8_t *der, const uint8_t *end)
@@ -226,8 +227,16 @@ static bool moved(ccder_read_blob *b, const uint8_t *p) { if (p) b->der = p; ret
 bool ccder_blob_decode_tag(ccder_read_blob *b, ccder_tag *tag) { return moved(b, ccder_decode_tag(tag, b->der, b->der_end)); }
 bool ccder_blob_decode_len(ccder_read_blob *b, size_t *len) { return moved(b, decode_len(len, b->der, b->der_end, 0)); }
 bool ccder_blob_decode_len_strict(ccder_read_blob *b, size_t *len) { return moved(b, decode_len(len, b->der, b->der_end, 1)); }
-bool ccder_blob_decode_tl(ccder_read_blob *b, ccder_tag t, size_t *len) { return moved(b, decode_tl(t, len, b->der, b->der_end, 0)); }
-bool ccder_blob_decode_tl_strict(ccder_read_blob *b, ccder_tag t, size_t *len) { return moved(b, decode_tl(t, len, b->der, b->der_end, 1)); }
+/* as Apple's: the tag is consumed even when what follows is refused */
+static bool blob_tl(ccder_read_blob *b, ccder_tag expected, size_t *len, int strict)
+{
+	ccder_tag t;
+	if (len) *len = 0;
+	if (!ccder_blob_decode_tag(b, &t) || t != expected) return false;
+	return moved(b, decode_len(len, b->der, b->der_end, strict));
+}
+bool ccder_blob_decode_tl(ccder_read_blob *b, ccder_tag t, size_t *len) { return blob_tl(b, t, len, 0); }
+bool ccder_blob_decode_tl_strict(ccder_read_blob *b, ccder_tag t, size_t *len) { return blob_tl(b, t, len, 1); }
 static bool range(ccder_read_blob *b, ccder_tag t, ccder_read_blob *r, int strict)
 {
 	size_t len;
