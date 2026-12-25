@@ -117,8 +117,11 @@ int cckem_generate_key(struct cckem_ctx *c, struct ccrng_state *rng)
 {
 	uint8_t seed[64];
 	size_t n = seed_nbytes(c->info);
-	int e = rng->generate(rng, n, seed);
-	if (!e) e = key_from_seed(c, seed, rng);
+	int kyber = c->info == &kyber768 || c->info == &kyber1024;
+	int e = rng->generate(rng, kyber ? 64 : n, seed);	/* "Kyber": d and z in one draw */
+	if (!e && kyber)
+		e = (c->info == &kyber768 ? pqcrystals_kyber768_ref_keypair_derand : pqcrystals_kyber1024_ref_keypair_derand)(kem_pk(c), kem_sk(c), seed) ? CCERR_INTERNAL : 0;
+	else if (!e) e = key_from_seed(c, seed, rng);
 	cc_clear(sizeof seed, seed);
 	return e;
 }
