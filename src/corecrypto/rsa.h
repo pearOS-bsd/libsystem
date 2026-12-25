@@ -44,6 +44,8 @@ int ccrsa_eme_pkcs1v15_encode(struct ccrng_state *, size_t rsize, cc_unit *r, si
 int ccrsa_eme_pkcs1v15_decode(size_t *rlen, uint8_t *r, size_t slen, cc_unit *s);
 int ccrsa_eme_pkcs1v15_decode_safe(ccrsa_full_ctx_t, size_t *rlen, uint8_t *r, size_t slen, cc_unit *s);
 int ccrsa_oaep_encode(const struct ccdigest_info *, struct ccrng_state *, size_t rsize, cc_unit *r, size_t mlen, const uint8_t *m);
+int pear_cc_oaep_encode(const struct ccdigest_info *, struct ccrng_state *, size_t rsize, cc_unit *r, size_t mlen, const uint8_t *m, size_t label_len, const void *label);
+int pear_cc_oaep_decode(const struct ccdigest_info *, size_t *rlen, uint8_t *r, size_t clen, cc_unit *c, size_t label_len, const void *label);
 int ccrsa_oaep_decode(const struct ccdigest_info *, size_t *rlen, uint8_t *r, size_t clen, cc_unit *c);
 int ccrsa_verify_pkcs1v15(ccrsa_pub_ctx_t, const uint8_t *oid, size_t dlen, const uint8_t *digest, size_t siglen, const uint8_t *sig, bool *valid);
 int ccrsa_verify_pkcs1v15_allowshortsigs(ccrsa_pub_ctx_t, const uint8_t *oid, size_t dlen, const uint8_t *digest, size_t siglen, const uint8_t *sig, bool *valid);

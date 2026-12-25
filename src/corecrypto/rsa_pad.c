@@ -144,14 +144,79 @@ int ccrsa_eme_pkcs1v15_decode(size_t *rlen, uint8_t *r, size_t slen, cc_unit *s)
 	return e;
 }
 
+/* HMAC_DRBG (SP 800-90A) over SHA-256, as far as the implicit rejection needs it */
+struct drbg { uint8_t k[32], v[32]; };
+static void drbg_update(struct drbg *d, size_t len, const uint8_t *seed)
+{
+	const struct ccdigest_info *di = ccsha256_di();
+	uint8_t in[160];
+	for (uint8_t round = 0; round < (len ? 2 : 1); round++) {
+		memcpy(in, d->v, 32);
+		in[32] = round;
+		if (len) memcpy(in + 33, seed, len);
+		cchmac(di, 32, d->k, 33 + len, in, d->k);
+		cchmac(di, 32, d->k, 32, d->v, d->v);
+	}
+	cc_clear(sizeof in, in);
+}
+static void drbg_generate(struct drbg *d, size_t len, uint8_t *out)
+{
+	while (len) {
+		size_t n = len < 32 ? len : 32;
+		cchmac(ccsha256_di(), 32, d->k, 32, d->v, d->v);
+		memcpy(out, d->v, n);
+		out += n;
+		len -= n;
+	}
+	drbg_update(d, 0, NULL);
+}
+struct drbg_rng { struct ccrng_state rng; struct drbg *d; };
+static int drbg_rng_generate(struct ccrng_state *r, size_t len, void *out)
+{
+	drbg_generate(((struct drbg_rng *)r)->d, len, out);
+	return 0;
+}
+
+/* Bad padding is not reported: the caller gets a message made from the private key and the decrypted block, of a length it cannot tell from a real one. */
 int ccrsa_eme_pkcs1v15_decode_safe(ccrsa_full_ctx_t key, size_t *rlen, uint8_t *r, size_t slen, cc_unit *s)
 {
-	(void)key;
-	return ccrsa_eme_pkcs1v15_decode(rlen, r, slen, s);
+	static const char what[] = "ccrsa_eme_pkcs1v15_decode_generate_random";
+	if (slen < 11 || *rlen < slen) return -23;
+	uint8_t *em = from_number(slen, s), *fake = malloc(slen - 11 + 1), seed[64 + sizeof what - 1];
+	if (!em || !fake) { free(em); free(fake); return CCERR_INTERNAL; }
+	ccdigest(ccsha256_di(), 8 * key->n, rsa_d(key), seed);
+	ccdigest(ccsha256_di(), slen, em, seed + 32);
+	memcpy(seed + 64, what, sizeof what - 1);
+	struct drbg d;
+	memset(d.k, 0, 32);
+	memset(d.v, 1, 32);
+	drbg_update(&d, sizeof seed, seed);
+	drbg_generate(&d, slen - 11, fake);
+	struct drbg_rng rng = { { drbg_rng_generate }, &d };
+	uint64_t skip = 0;
+	int e = ccrng_uniform(&rng.rng, slen - 10, &skip);
+	if (!e) {
+		size_t i = 2;
+		while (i < slen && em[i]) i++;
+		cc_clear(*rlen, r);
+		if (em[0] == 0 && em[1] == 2 && i >= 10 && i < slen) {
+			*rlen = slen - i - 1;
+			memcpy(r, em + i + 1, *rlen);
+		} else {
+			*rlen = slen - 11 - skip;
+			memcpy(r, fake + skip, *rlen);
+		}
+	}
+	cc_clear(sizeof d, &d);
+	cc_clear(sizeof seed, seed);
+	cc_clear(slen, em);
+	free(em);
+	free(fake);
+	return e;
 }
 
 /* OAEP with an empty label */
-int ccrsa_oaep_encode(const struct ccdigest_info *di, struct ccrng_state *rng, size_t rsize, cc_unit *r, size_t mlen, const uint8_t *m)
+int pear_cc_oaep_encode(const struct ccdigest_info *di, struct ccrng_state *rng, size_t rsize, cc_unit *r, size_t mlen, const uint8_t *m, size_t ll, const void *label)
 {
 	size_t h = di->output_size;
 	if (rsize < 2 * h + 2 || mlen > rsize - 2 * h - 2) return -23;
@@ -160,7 +225,7 @@ int ccrsa_oaep_encode(const struct ccdigest_info *di, struct ccrng_state *rng, s
 	uint8_t *seed = em + 1, *db = em + 1 + h;
 	size_t dblen = rsize - h - 1;
 	int e = rng->generate(rng, h, seed);
-	ccdigest(di, 0, "", db);
+	ccdigest(di, ll, ll ? label : "", db);
 	db[dblen - mlen - 1] = 1;
 	if (mlen) memcpy(db + dblen - mlen, m, mlen);
 	mgf_xor(di, db, dblen, seed, h);
@@ -171,17 +236,23 @@ int ccrsa_oaep_encode(const struct ccdigest_info *di, struct ccrng_state *rng, s
 	return e;
 }
 
-int ccrsa_oaep_decode(const struct ccdigest_info *di, size_t *rlen, uint8_t *r, size_t clen, cc_unit *c)
+int ccrsa_oaep_encode(const struct ccdigest_info *di, struct ccrng_state *rng, size_t rsize, cc_unit *r, size_t mlen, const uint8_t *m)
+{
+	return pear_cc_oaep_encode(di, rng, rsize, r, mlen, m, 0, NULL);
+}
+
+int pear_cc_oaep_decode(const struct ccdigest_info *di, size_t *rlen, uint8_t *r, size_t clen, cc_unit *c, size_t ll, const void *label)
 {
 	size_t h = di->output_size;
 	if (clen < 2 * h + 2) return ERR_DECRYPT;
+	if (*rlen < clen - 2 * h - 2) return -23;
 	uint8_t *em = from_number(clen, c), md[64];
 	if (!em) return CCERR_INTERNAL;
 	uint8_t *seed = em + 1, *db = em + 1 + h;
 	size_t dblen = clen - h - 1, i = h;
 	mgf_xor(di, seed, h, db, dblen);
 	mgf_xor(di, db, dblen, seed, h);
-	ccdigest(di, 0, "", md);
+	ccdigest(di, ll, ll ? label : "", md);
 	int bad = em[0] | cc_cmp_safe(h, md, db), e = ERR_DECRYPT;
 	while (i < dblen && !db[i]) i++;
 	if (!bad && i < dblen && db[i] == 1 && dblen - i - 1 <= *rlen) {
@@ -192,6 +263,11 @@ int ccrsa_oaep_decode(const struct ccdigest_info *di, size_t *rlen, uint8_t *r, 
 	cc_clear(clen, em);
 	free(em);
 	return e;
+}
+
+int ccrsa_oaep_decode(const struct ccdigest_info *di, size_t *rlen, uint8_t *r, size_t clen, cc_unit *c)
+{
+	return pear_cc_oaep_decode(di, rlen, r, clen, c, 0, NULL);
 }
 
 /* what a successful check leaves in the caller's buffer (macOS's value) */
