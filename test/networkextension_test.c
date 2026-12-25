@@ -6,6 +6,7 @@
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <netinet/in.h>
+#include <arpa/inet.h>
 #include <dispatch/dispatch.h>
 #include <dlfcn.h>
 #include <errno.h>
@@ -838,6 +839,172 @@ session(void)
 	printf("end\n");
 }
 
+/* ---- the on-demand cache nehelper gives ---- */
+
+static xpc_object_t on_demand;
+
+static xpc_object_t
+cache_reply(xpc_object_t request)
+{
+	if (on_demand == NULL)
+		return NULL;
+	xpc_object_t r = xpc_dictionary_create(NULL, NULL, 0);
+	xpc_dictionary_set_uint64(r, "result-code", 0);
+	xpc_dictionary_set_value(r, "result-data", on_demand);
+	return r;
+}
+
+static xpc_object_t
+datas(const void *bytes, size_t each, size_t count)
+{
+	xpc_object_t a = xpc_array_create(NULL, 0);
+	for (size_t i = 0; i < count; i++) {
+		xpc_object_t d = xpc_data_create((const char *)bytes + i * each, each);
+		xpc_array_append_value(a, d);
+	}
+	return a;
+}
+
+static xpc_object_t
+dict(const char *key, xpc_object_t value)
+{
+	xpc_object_t d = xpc_dictionary_create(NULL, NULL, 0);
+	if (value != NULL)
+		xpc_dictionary_set_value(d, key, value);
+	return d;
+}
+
+static xpc_object_t
+subnets(const char *a4, const char *m4, const char *a6, const char *m6)
+{
+	unsigned char b4[4], k4[4], b6[16], k6[16];
+	xpc_object_t r = xpc_dictionary_create(NULL, NULL, 0);
+	if (a4 != NULL) {
+		inet_pton(AF_INET, a4, b4);
+		xpc_object_t f = dict("subnet-addresses", datas(b4, 4, 1));
+		if (m4 != NULL) {
+			inet_pton(AF_INET, m4, k4);
+			xpc_dictionary_set_value(f, "subnet-masks", datas(k4, 4, 1));
+		}
+		xpc_dictionary_set_value(r, "ipv4-subnets", f);
+	}
+	if (a6 != NULL) {
+		inet_pton(AF_INET6, a6, b6);
+		xpc_object_t f = dict("subnet-addresses", datas(b6, 16, 1));
+		if (m6 != NULL) {
+			inet_pton(AF_INET6, m6, k6);
+			xpc_dictionary_set_value(f, "subnet-masks", datas(k6, 16, 1));
+		}
+		xpc_dictionary_set_value(r, "ipv6-subnets", f);
+	}
+	return r;
+}
+
+static void
+ondemand(void)
+{
+	void (*set_reply)(xpc_object_t (*)(xpc_object_t)) = dlsym(RTLD_DEFAULT, "ne_test_set_reply");
+	print_object = dlsym(RTLD_DEFAULT, "ne_test_print");
+	if (set_reply == NULL) {
+		printf("no interposer\n");
+		return;
+	}
+	set_reply(cache_reply);
+	F(void, session_clear_caches, void);
+	F(bool, session_address_matches_subnets, const struct sockaddr *, xpc_object_t);
+	F(bool, session_service_matches_address, const unsigned char *, int, const struct sockaddr *, const char *,
+	    bool *);
+	F(bool, session_service_matches_address_for_interface, const unsigned char *, int, const struct sockaddr *,
+	    const char *, const char *, bool *);
+	F(unsigned, session_service_get_dns_service_id, const unsigned char *, int, const char *);
+	F(unsigned, session_service_get_dns_service_id_for_interface, const unsigned char *, int, const char *,
+	    const char *);
+	F(xpc_object_t, session_service_copy_cached_match_domains, const unsigned char *, int);
+
+	static const char *const addresses[] = { "10.1.2.3", "10.1.9.9", "10.2.0.1", "192.168.1.5", "172.16.0.1",
+	    "fd00::1", "fd00::2", "fd01::1", "2001:db8::1" };
+	struct sockaddr_storage sa[9];
+	for (int i = 0; i < 9; i++) {
+		memset(&sa[i], 0, sizeof(sa[i]));
+		struct sockaddr_in *in = (void *)&sa[i];
+		struct sockaddr_in6 *in6 = (void *)&sa[i];
+		if (inet_pton(AF_INET, addresses[i], &in->sin_addr) == 1) {
+			in->sin_len = sizeof(*in);
+			in->sin_family = AF_INET;
+		} else {
+			inet_pton(AF_INET6, addresses[i], &in6->sin6_addr);
+			in6->sin6_len = sizeof(*in6);
+			in6->sin6_family = AF_INET6;
+		}
+	}
+	xpc_object_t sets[] = {
+		subnets("10.1.0.0", "255.255.0.0", "fd00::", "ffff::"), subnets("10.1.2.3", NULL, "fd00::1", NULL),
+		subnets("10.1.9.9", "255.255.255.255", NULL, NULL), subnets(NULL, NULL, NULL, NULL),
+		dict("ipv4-subnets", dict("subnet-addresses", datas("ab", 2, 1))),
+	};
+	for (int i = 0; i < 5; i++)
+		for (int j = 0; j < 9; j++)
+			printf("subnet %d %s %d\n", i, addresses[j],
+			    session_address_matches_subnets((void *)&sa[j], sets[i]));
+	printf("subnet null %d %d\n", session_address_matches_subnets(NULL, sets[0]),
+	    session_address_matches_subnets((void *)&sa[0], NULL));
+
+	unsigned char id[16] = { 0xab, 0xcd, 0xef, 1, 2, 3 };
+	static const char uuid[] = "ABCDEF01-0203-0000-0000-000000000000";
+	static const char *const hosts[] = { "www.corp.example", "corp.example", "bad.example", "other.org", "",
+	    NULL };
+	xpc_object_t entry = xpc_dictionary_create(NULL, NULL, 0);
+	{
+		xpc_object_t names = xpc_array_create(NULL, 0), failed = xpc_array_create(NULL, 0);
+		xpc_array_set_string(names, XPC_ARRAY_APPEND, "corp.example");
+		xpc_array_set_string(failed, XPC_ARRAY_APPEND, "bad.example");
+		xpc_object_t list = xpc_array_create(NULL, 0);
+		xpc_object_t a = dict("service-domains", names), b = dict("service-domains", failed);
+		xpc_dictionary_set_int64(a, "service-dns-service", 7);
+		xpc_dictionary_set_int64(b, "service-dns-service", 9);
+		xpc_dictionary_set_bool(b, "service-probe-failed", true);
+		xpc_array_append_value(list, a);
+		xpc_array_append_value(list, b);
+		xpc_dictionary_set_value(entry, "en0", dict("service-domain-info", list));
+		xpc_dictionary_set_value(entry, "match-domains", names);
+		xpc_dictionary_set_value(entry, "included-routes", sets[0]);
+		xpc_dictionary_set_value(entry, "excluded-routes", sets[2]);
+	}
+	xpc_object_t types = xpc_dictionary_create(NULL, NULL, 0);
+	xpc_dictionary_set_value(types, "vpn", entry);
+	xpc_dictionary_set_value(types, "appvpn", entry);
+	xpc_object_t cache = dict("services", dict(uuid, types));
+	xpc_dictionary_set_value(cache, "redirected-addresses", dict("en0", subnets("192.168.1.0", "255.255.255.0",
+	    NULL, NULL)));
+
+	for (int c = 0; c < 3; c++) {
+		on_demand = c == 0 ? NULL : c == 1 ? xpc_string_create("no") : cache;
+		printf("== cache %d\n", c);
+		session_clear_caches();
+		for (int type = 0; type < 4; type++) {
+			printf("type %d ", type);
+			print_object(session_service_copy_cached_match_domains(id, type));
+			printf("\n");
+			for (int h = 0; h < 6; h++) {
+				printf("dns %u %u %u\n", session_service_get_dns_service_id(id, type, hosts[h]),
+				    session_service_get_dns_service_id_for_interface(id, type, hosts[h], "en0"),
+				    session_service_get_dns_service_id_for_interface(id, type, hosts[h], "en1"));
+				for (int j = 0; j < 9; j++) {
+					bool f = true, g = true;
+					int r = session_service_matches_address_for_interface(id, type, (void *)&sa[j],
+					    "en0", hosts[h], &f);
+					int p = session_service_matches_address(id, type, (void *)&sa[j], hosts[h], &g);
+					printf("match %s %d %d %d %d\n", addresses[j], r, f, p, g);
+				}
+			}
+		}
+		printf("null %d %u ", session_service_matches_address_for_interface(id, 1, (void *)&sa[0], NULL, "a",
+		    NULL), session_service_get_dns_service_id_for_interface(id, 1, "a", NULL));
+		print_object(session_service_copy_cached_match_domains(id, 1));
+		printf("\n");
+	}
+}
+
 int
 main(int argc, char **argv)
 {
@@ -852,7 +1019,8 @@ main(int argc, char **argv)
 	} sections[] = { { "trie", trie }, { "simple", simple }, { "sockets", sockets },
 	    { "data", data }, { "helper", helper },
 	    { "uuids", uuids },
-	    { "session", session } };
+	    { "session", session },
+	    { "ondemand", ondemand } };
 	for (size_t i = 0; i < sizeof(sections) / sizeof(sections[0]); i++)
 		if (strcmp(argv[1], "all") == 0 || strcmp(argv[1], sections[i].name) == 0)
 			sections[i].run();

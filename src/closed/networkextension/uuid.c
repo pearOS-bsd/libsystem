@@ -101,8 +101,8 @@ read_cache(void)
 }
 
 /* the cache, retained; read again after its notification */
-static xpc_object_t
-copy_cache_locked(void)
+xpc_object_t
+ne_copy_uuid_cache_locked(void)
 {
 	static struct ne_notify changed = NE_NOTIFY;
 	static uint64_t generation;
@@ -132,7 +132,7 @@ xpc_object_t
 ne_copy_uuid_cache(void)
 {
 	os_unfair_lock_lock(&lock);
-	xpc_object_t d = copy_cache_locked();
+	xpc_object_t d = ne_copy_uuid_cache_locked();
 	os_unfair_lock_unlock(&lock);
 	return d;
 }
@@ -188,7 +188,7 @@ ne_copy_cached_uuids_for_bundle_identifier(const char *identifier, bool synthesi
 	os_unfair_lock_lock(&lock);
 	g_ne_read_uuid_cache = false;
 	g_ne_uuid_cache_hit = false;
-	xpc_object_t d = copy_cache_locked();
+	xpc_object_t d = ne_copy_uuid_cache_locked();
 	if (d != NULL) {
 		xpc_object_t map = subdictionary(d, "uuid-mappings");
 		xpc_object_t list = map != NULL ? xpc_dictionary_get_value(map, identifier) : NULL;
@@ -231,7 +231,7 @@ ne_copy_cached_bundle_identifier_for_uuid(const uuid_t uuid)
 	os_unfair_lock_lock(&lock);
 	g_ne_read_uuid_cache = false;
 	g_ne_uuid_cache_hit = false;
-	xpc_object_t d = copy_cache_locked();
+	xpc_object_t d = ne_copy_uuid_cache_locked();
 	if (d != NULL) {
 		xpc_object_t map = subdictionary(d, "uuid-mappings");
 		if (map != NULL)
