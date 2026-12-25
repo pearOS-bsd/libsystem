@@ -30,3 +30,11 @@ $OUT/ours-full > $OUT/ours-full.txt; echo "ours: $?"
 wc -l $OUT/apple-full.txt $OUT/ours-full.txt
 diff $OUT/apple-full.txt $OUT/ours-full.txt > $OUT/diff-full.txt || { echo "DIFFERENT: $(grep -c '^<' $OUT/diff-full.txt) lines"; grep '^[<>]' $OUT/diff-full.txt | cut -c1-200 | head -40; exit 1; }
 echo "libcommonCrypto, the rest: same output as Apple's"
+
+# collaborative key generation (CCCKG, CCCKG2): every pairing of Apple's and our contributor and owner answers the same
+cc -dynamiclib -install_name $OUT/ours_cc.dylib -o $OUT/ours_cc.dylib $OUT/obj/*.o $OUT/openssl/libcrypto.a || exit 1
+cc -w -o $OUT/ckg_test $R/test/ckg_test.c && $OUT/ckg_test $OUT/ours_cc.dylib > $OUT/ckg.txt || exit 1
+rm -f $OUT/ckg.[0-9]; awk -v o=$OUT '/^==/{n++; next} /^bad sizes/{next} {print > (o "/ckg." n)}' $OUT/ckg.txt
+for i in 2 3 4; do cmp -s $OUT/ckg.1 $OUT/ckg.$i || { echo "ckg: pairing $i DIFFERENT"; diff $OUT/ckg.1 $OUT/ckg.$i | head -20; exit 1; }; done
+[ $(grep '^bad sizes' $OUT/ckg.txt | sort -u | wc -l) -eq 1 ] && ! grep -q DIFFER $OUT/ckg.txt || { echo "ckg: DIFFERENT"; exit 1; }
+echo "CCCKG: the same $(wc -l < $OUT/ckg.1 | tr -d ' ') lines in the four pairings"
