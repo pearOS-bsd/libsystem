@@ -37,3 +37,45 @@ jobs:
             # export gap gate: libsystem_kernel, platform and pthread must export every name of macOS 26.7.2 (exports/*.exp)
             awk '$1 ~ /^libsystem_(kernel|platform|pthread)$/ && $2 != $4 { print "export gap: " $0; bad = 1 } END { exit bad }' build.log
             sudo sh libsystem/test/run.sh /tmp/oss /tmp/root
+  full-root:
+    # every library of /usr/lib/system we have, libSystem.B re-exporting them (tools/full.sh), and the same checks in that root
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: libsystem }
+      - uses: actions/checkout@v4
+        with: { repository: pearOS-bsd/dyld, path: dyld }
+      - uses: actions/checkout@v4
+        with: { repository: pearOS-bsd/darwinator, path: darwinator }
+      - uses: actions/checkout@v4
+        with: { repository: pearOS-bsd/libdispatch, path: libdispatch }
+      - uses: actions/checkout@v4
+        with: { repository: pearOS-bsd/libxpc, path: libxpc }
+      - uses: actions/checkout@v4
+        with: { repository: pearOS-bsd/libcxx, path: libcxx }
+      - uses: actions/checkout@v4
+        with: { repository: pearOS-bsd/libobjc, path: libobjc }
+      - name: Build the full root and run on FreeBSD
+        uses: cross-platform-actions/action@v1.7.0
+        with:
+          operating_system: freebsd
+          version: '14.5'
+          memory: 6G
+          shell: sh
+          run: |
+            set -e
+            sudo pkg install -y git python3 perl5 llvm21 >/dev/null
+            REL="$(freebsd-version -u | sed 's/-p[0-9]*$//')"
+            fetch -q -o /tmp/src.txz "https://download.freebsd.org/releases/amd64/$REL/src.txz"
+            sudo tar -xf /tmp/src.txz -C / usr/src/sys
+            (cd darwinator && make SYSDIR=/usr/src/sys)
+            sudo kldload "$PWD/darwinator/darwinator.ko"
+            v=$(/usr/local/llvm21/bin/clang -dumpversion)
+            git clone -q --depth 1 --filter=blob:none --sparse -b "llvmorg-$v" https://github.com/llvm/llvm-project /tmp/llvm
+            git -C /tmp/llvm sparse-checkout set libcxx/include libcxx/src libcxxabi/include libcxxabi/src libunwind/include libunwind/src libc compiler-rt/include compiler-rt/lib/builtins
+            sh libsystem/tools/full.sh "$PWD/dyld" /tmp/oss /tmp/root "$PWD/libdispatch" "$PWD/libxpc" "$PWD/libcxx" /tmp/llvm "$PWD/libobjc" > build.log 2>&1 || { tail -60 build.log; exit 1; }
+            grep -E "exports|^full root" build.log
+            awk '$1 ~ /^libsystem_(kernel|platform|pthread|c|info|m|malloc)$/ && $2 != $4 { print "export gap: " $0; bad = 1 } END { exit bad }' build.log
+            test ! -s /tmp/root/usr/lib/system/imports-missing.txt || { cat /tmp/root/usr/lib/system/imports-missing.txt; exit 1; }
+            sudo sh libsystem/test/run.sh /tmp/oss /tmp/root
