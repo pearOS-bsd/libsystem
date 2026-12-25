@@ -32,6 +32,8 @@ size_t ccrsa_export_priv_size(ccrsa_full_ctx_t);
 int ccrsa_export_priv(ccrsa_full_ctx_t, size_t len, uint8_t *out);
 size_t ccrsa_export_pub_size(ccrsa_pub_ctx_t);
 int ccrsa_export_pub(ccrsa_pub_ctx_t, size_t len, uint8_t *out);
+int ccrsa_generate_key_deterministic(size_t bits, ccrsa_full_ctx_t, size_t elen, const void *e, size_t entropy_len, const void *entropy, size_t nonce_len,
+    const void *nonce, unsigned version, struct ccrng_state *);
 int ccrsa_generate_fips186_key(size_t bits, ccrsa_full_ctx_t, size_t elen, const void *e, struct ccrng_state *, struct ccrng_state *);
 int ccrsa_pub_crypt(ccrsa_pub_ctx_t, cc_unit *out, const cc_unit *in);
 int ccrsa_priv_crypt(ccrsa_full_ctx_t, cc_unit *out, const cc_unit *in);

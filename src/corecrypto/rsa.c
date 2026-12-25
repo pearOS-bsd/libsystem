@@ -323,3 +323,60 @@ static int crypt_with(RSA *r, int private, ccrsa_pub_ctx_t k, cc_unit *out, cons
 
 int ccrsa_pub_crypt(ccrsa_pub_ctx_t k, cc_unit *out, const cc_unit *in) { return crypt_with(public_of(k), 0, k, out, in); }
 int ccrsa_priv_crypt(ccrsa_full_ctx_t k, cc_unit *out, const cc_unit *in) { return crypt_with(private_of(k), 1, k, out, in); }
+
+/* ---- the key from a seed ---- */
+int ccdrbg_init(const void *, void *, size_t, const void *, size_t, const void *, size_t, const void *);
+void ccdrbg_factory_nistctr(void *, const void *);
+int ccdrbg_df_bc_init(void *, const struct ccmode_cbc *, size_t);
+int ccrng_drbg_init_withdrbg(void *, const void *, void *);
+
+/* a prime of the given size as macOS looks for it: whole words from the generator, cut to the size, the two highest bits and the lowest set, until one
+ * is prime with p - 1 prime to e */
+static int draw_prime(BIGNUM *p, size_t bits, const BIGNUM *e, struct ccrng_state *rng, BN_CTX *c)
+{
+	uint8_t b[520];
+	size_t len = (bits + 63) / 64 * 8;
+	BIGNUM *m = BN_new(), *g = BN_new();
+	int rc = CCERR_PARAMETER;
+	while (m && g && bits >= 64 && len <= sizeof b) {
+		if ((rc = rng->generate(rng, len, b))) break;
+		rc = CCERR_PARAMETER;
+		if (!BN_lebin2bn(b, (int)len, p) || (BN_num_bits(p) > (int)bits && !BN_mask_bits(p, (int)bits))) break;
+		if (!BN_set_bit(p, (int)bits - 1) || !BN_set_bit(p, (int)bits - 2) || !BN_set_bit(p, 0) || !BN_sub(m, p, BN_value_one()) || !BN_gcd(g, m, e, c)) break;
+		if (BN_is_one(g) && BN_check_prime(p, c, NULL) == 1) { rc = 0; break; }
+	}
+	cc_clear(sizeof b, b);
+	BN_free(m); BN_free(g);
+	return rc;
+}
+
+/* the primes from a CTR-DRBG (AES-128) over the entropy and the nonce; the other generator only picks Miller-Rabin bases, which change nothing */
+int ccrsa_generate_key_deterministic(size_t bits, ccrsa_full_ctx_t k, size_t elen, const void *e, size_t entropy_len, const void *entropy, size_t nonce_len,
+    const void *nonce, unsigned version, struct ccrng_state *mr)
+{
+	(void)mr;
+	if (version != 1) return CCERR_PARAMETER;
+	uint64_t df[8] = { 0 }, info[8] = { 0 }, state[16] = { 0 };
+	struct { const void *ctr; size_t keylen; uint64_t strict; const void *df; } custom = { ccaes_ctr_crypt_mode(), 16, 0, df };
+	struct { uint64_t w[4]; } r;
+	int rc = ccdrbg_df_bc_init(df, ccaes_cbc_encrypt_mode(), 16);
+	if (rc) return rc;
+	ccdrbg_factory_nistctr(info, &custom);
+	if (bits > 8192) return -23;
+	if ((rc = ccdrbg_init(info, state, entropy_len, entropy, nonce_len, nonce, 0, NULL))) return rc;
+	ccrng_drbg_init_withdrbg(&r, info, state);
+
+	BIGNUM *be = BN_bin2bn(e, (int)elen, NULL), *p = BN_new(), *q = BN_new();
+	BN_CTX *c = BN_CTX_new();
+	rc = -23;
+	if (be && p && q && c && BN_is_odd(be) && !BN_is_one(be)) {
+		k->n = (bits + 63) / 64;
+		rc = draw_prime(p, bits / 2 + 1, be, (struct ccrng_state *)&r, c);
+		if (!rc) rc = draw_prime(q, bits - bits / 2 - 1, be, (struct ccrng_state *)&r, c);
+		if (!rc) rc = from_factors(k, be, p, q);
+	}
+	cc_clear(sizeof state, state);
+	BN_free(be); BN_clear_free(p); BN_clear_free(q);
+	BN_CTX_free(c);
+	return rc;
+}
