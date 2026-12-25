@@ -67,3 +67,5 @@ The pq-crystals Kyber reference code (`ref/`), CC0 or Apache-2.0 (LICENSE), http
 
 ## src/corecrypto
 Ours (BSD-2-Clause), from the standards (FIPS, NIST SP, RFC) and the behaviour of macOS 26.7.2 observed by test programs.  No Apple corecrypto source or header is used.  md2_pi.h is the table of RFC 1319.  sigma.c has no published specification: its transcripts and layouts were read with lldb from the library running on macOS 26.7.2, and its three KDF salts and labels, which both ends of an exchange must share, from that process's memory.
+
+`he.c` and `he_params.h` (`cche_*`) are the BFV and BGV schemes with the serialization of Apple's swift-homomorphic-encryption (Apache-2.0, commit 5f0e7a84cf1b1babdc29037d714457f171f53649, read only, no code taken); call signatures from disassembly and behaviour from differential tests of macOS 26.7.2.
