@@ -4,7 +4,7 @@
 #   sh src/closed/trace/mac.sh OUT
 R=$(cd "$(dirname "$0")/../../.." && pwd); mkdir -p "$1"; O=$(cd "$1" && pwd); cd "$R" || exit 1
 CFLAGS="-arch x86_64 -O1 -g -w"
-clang $CFLAGS -dynamiclib -fblocks -Isrc/closed/trace -install_name /usr/lib/system/libsystem_trace.dylib -undefined dynamic_lookup -lobjc \
+clang $CFLAGS -dynamiclib -fblocks -Isrc/closed/trace -install_name /usr/lib/system/libsystem_trace.dylib -undefined dynamic_lookup -Wl,-not_for_dyld_shared_cache -L"$(xcrun --show-sdk-path)/usr/lib/system" -lobjc \
 	-Wl,-exported_symbols_list,exports/libsystem_trace.exp -o "$O/libsystem_trace.dylib" src/closed/trace/*.c src/closed/trace/*.m || exit 1
 n=$(nm -gUj "$O/libsystem_trace.dylib" | sort -u | comm -12 - exports/libsystem_trace.exp | wc -l | tr -d ' ')
 echo "exports: $n of $(wc -l < exports/libsystem_trace.exp | tr -d ' ')"

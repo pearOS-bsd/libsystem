@@ -8,7 +8,8 @@
 
 struct frame { uuid_t uuid; uint32_t off; };		// image_offset of <execinfo.h>
 struct os_log_backtrace { struct frame *f; uint32_t n; };
-extern void backtrace_image_offsets(void *const *, struct frame *, int);
+// by its symbol: newer macOS SDKs declare it with their own struct image_offset
+extern void image_offsets(void *const *, struct frame *, int) __asm__("_backtrace_image_offsets");
 
 EXPORT struct os_log_backtrace *os_log_backtrace_create_from_pcs(void *const *pcs, int n)
 {
@@ -16,7 +17,7 @@ EXPORT struct os_log_backtrace *os_log_backtrace_create_from_pcs(void *const *pc
 	if (!b) return NULL;
 	b->n = n > 0 ? (uint32_t)n : 0;
 	b->f = calloc(b->n ? b->n : 1, sizeof *b->f);
-	if (b->n) backtrace_image_offsets(pcs, b->f, n);
+	if (b->n) image_offsets(pcs, b->f, n);
 	return b;
 }
 EXPORT struct os_log_backtrace *os_log_backtrace_create_from_current(void)
