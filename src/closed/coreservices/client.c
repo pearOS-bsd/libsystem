@@ -104,10 +104,12 @@ int
 dirhelper_server(int which, const char *suffix, char *path, size_t pathlen)
 {
 	union message m;
-	uint32_t len = (uint32_t)strlen(suffix) + 1, pad;
+	uint32_t len = (uint32_t)strlen(suffix), pad;
 	int r;
 
-	if (len > 1024)
+	while (len && suffix[len - 1] == '/')	/* dirhelper(8) adds the slash itself */
+		len--;
+	if (++len > 1024)
 		return EINVAL;
 	ndr(&m);
 	m.w[8] = which;
@@ -116,7 +118,8 @@ dirhelper_server(int which, const char *suffix, char *path, size_t pathlen)
 	m.w[11] = len;
 	pad = (len + 3) & ~3u;
 	m.w[12 + pad / 4 - 1] = 0;
-	memcpy(&m.w[12], suffix, len);
+	memcpy(&m.w[12], suffix, len - 1);
+	((char *)&m.w[12])[len - 1] = 0;
 	m.w[12 + pad / 4] = (uint32_t)(pathlen > 1024 ? 1024 : pathlen);
 	m.h.msgh_size = 48 + pad + 4;
 	r = call(&m, 0xb872, 0);
