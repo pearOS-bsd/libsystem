@@ -67,6 +67,9 @@ int ccec_verify(ccec_pub_ctx_t, size_t dlen, const uint8_t *digest, size_t sigle
 int ccec_verify_composite(ccec_pub_ctx_t, size_t dlen, const uint8_t *digest, const uint8_t *r, const uint8_t *s, bool *valid);
 int ccecdh_compute_shared_secret(ccec_full_ctx_t, ccec_pub_ctx_t, size_t *len, uint8_t *out, struct ccrng_state *);
 int ccec_compute_key(ccec_full_ctx_t, ccec_pub_ctx_t, size_t *len, uint8_t *out);
+size_t ccec_signature_r_s_size(ccec_pub_ctx_t);
+int ccec_sign_composite(ccec_full_ctx_t, size_t dlen, const uint8_t *digest, uint8_t *r, uint8_t *s, struct ccrng_state *);
+int ccec_verify_composite_digest(ccec_pub_ctx_t, size_t dlen, const uint8_t *digest, const uint8_t *r, const uint8_t *s, uint8_t *canary);
 
 typedef struct { const uint8_t *oid; } ccoid_t;
 int ccec_der_import_priv_keytype(size_t len, const uint8_t *der, ccoid_t *oid, size_t *n);

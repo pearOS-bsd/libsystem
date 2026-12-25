@@ -177,9 +177,9 @@ static int ccm_set_iv(void *ctx, void *nonce, size_t nonce_len, const void *iv, 
 	struct ccm_nonce *n = nonce;
 	uint8_t b[16], h[10];
 	size_t q, hl = 0;
-	if (nonce_len < 7 || nonce_len > 13 || tag_len < 4 || tag_len > 16 || tag_len % 2) return CCERR_PARAMETER;
+	if (nonce_len < 7 || nonce_len > 13 || tag_len < 4 || tag_len > 16 || tag_len % 2) return -1;
 	q = 15 - nonce_len;
-	if (q < 8 && (uint64_t)len >> (8 * q)) return CCERR_PARAMETER;
+	if (q < 8 && (uint64_t)len >> (8 * q)) return -1;
 	memset(n, 0, sizeof *n);
 	n->tag_len = tag_len; n->q = q;
 	b[0] = (aad_len ? 0x40 : 0) | ((tag_len - 2) / 2) << 3 | (q - 1);

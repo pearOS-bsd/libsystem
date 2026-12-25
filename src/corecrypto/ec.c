@@ -92,8 +92,9 @@ int ccec_import_pub(ccec_const_cp_t cp, size_t len, const uint8_t *in, ccec_pub_
 	size_t b = ec_bytes(cp);
 	key->cp = cp;
 	if (len == b + 1 && (in[0] == 2 || in[0] == 3)) return import_point(cp, len, in, key);
+	if (len && (in[0] == 2 || in[0] == 3)) return -161;
+	if (len && len != 2 * b + 1 && in[0] == 4) return -170;
 	if (len != 2 * b + 1) return CCERR_PARAMETER;
-	if (in[0] == 2 || in[0] == 3) return -161;
 	if ((in[0] == 6 || in[0] == 7) && (in[0] & 1) != (in[2 * b] & 1)) return -171;
 	if (in[0] != 4 && in[0] != 6 && in[0] != 7) return CCERR_PARAMETER;
 	return import_point(cp, len, in, key);
@@ -103,7 +104,8 @@ int ccec_x963_import_pub(ccec_const_cp_t cp, size_t len, const uint8_t *in, ccec
 int ccec_x963_import_priv(ccec_const_cp_t cp, size_t len, const uint8_t *in, ccec_full_ctx_t key)
 {
 	size_t b = ec_bytes(cp);
-	if (len != 3 * b + 1) return CCERR_PARAMETER;
+	if (len != 3 * b + 1) return len > b && in[0] == 4 ? -170 : CCERR_PARAMETER;
+	if (in[0] == 2 || in[0] == 3) return CCERR_PARAMETER;
 	int e = ccec_import_pub(cp, 2 * b + 1, in, key);
 	if (!e) e = ccn_read_uint(cp->n, ec_k(key), b, in + 2 * b + 1);
 	return e;
@@ -191,7 +193,8 @@ int ccec_compressed_x962_export_pub(ccec_pub_ctx_t key, uint8_t *out)
 int ccec_compressed_x962_import_pub(ccec_const_cp_t cp, size_t len, const uint8_t *in, ccec_pub_ctx_t key)
 {
 	key->cp = cp;
-	if (len != ec_bytes(cp) + 1 || (in[0] != 2 && in[0] != 3)) return CCERR_PARAMETER;
+	if (len && in[0] != 2 && in[0] != 3 && len != 2 * ec_bytes(cp) + 1) return -170;
+	if (len != ec_bytes(cp) + 1 || (in[0] != 2 && in[0] != 3)) return -161;
 	return import_point(cp, len, in, key);
 }
 
