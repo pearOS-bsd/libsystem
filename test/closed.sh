@@ -4,12 +4,12 @@
 # with ours and compares the output.      sh test/closed.sh OUT [NAME...]
 R=$(cd "$(dirname "$0")/.." && pwd); mkdir -p "$1"; OUT=$(cd "$1" && pwd); shift
 CC=${CC:-cc}; A="-arch x86_64"
-NAMES=${*:-featureflags secinit sanitizers coreservices quarantine sandbox}
+NAMES=${*:-featureflags secinit sanitizers coreservices quarantine sandbox keymgr trial}
 $CC $A -w -fblocks -o $OUT/closed_test $R/test/closed_test.c || exit 1
 bad=0
 for n in $NAMES; do
 	src=$R/src/closed/$n
-	apple=libsystem_$n; [ $n != quarantine ] || apple=libquarantine
+	apple=libsystem_$n; [ $n != quarantine ] || apple=libquarantine; [ $n != keymgr ] || apple=libkeymgr
 	$CC $A -w -fblocks -dynamiclib -undefined dynamic_lookup -I$R/src/closed/include -I$src -install_name $OUT/ours_$n.dylib -o $OUT/ours_$n.dylib $src/*.c || { bad=1; continue; }
 	$OUT/closed_test $n /usr/lib/system/$apple.dylib > $OUT/$n.apple 2>&1; a=$?
 	$OUT/closed_test $n $OUT/ours_$n.dylib > $OUT/$n.ours 2>&1; o=$?

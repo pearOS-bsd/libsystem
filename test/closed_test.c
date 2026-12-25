@@ -373,6 +373,53 @@ sandbox(void)
 	SHOW(((int (*)(const char *))sym("sandbox_note"))("pear"));
 }
 
+static void
+keymgr(void)
+{
+	void *(*get)(unsigned) = sym("_keymgr_get_and_lock_processwide_ptr");
+	int (*get2)(unsigned, void **) = sym("_keymgr_get_and_lock_processwide_ptr_2");
+	int (*set)(unsigned, void *) = sym("_keymgr_set_and_unlock_processwide_ptr");
+	int (*unlock)(unsigned) = sym("_keymgr_unlock_processwide_ptr");
+	int (*mode)(unsigned, unsigned) = sym("_keymgr_set_lockmode_processwide_ptr");
+	int (*getmode)(unsigned) = sym("_keymgr_get_lockmode_processwide_ptr");
+	int (*count)(unsigned) = sym("_keymgr_get_lock_count_processwide_ptr");
+	void *p = (void *)1;
+
+	printf("new %d %d %d\n", unlock(901), getmode(901), count(901));
+	p = get(901);
+	printf("get %p count %d\n", p, count(901));
+	int r = get2(901, &p);
+	printf("again %d count %d\n", r, count(901));
+	r = set(901, (void *)0x1234);
+	printf("set %d count %d\n", r, count(901));
+	p = get(901);
+	printf("get %p unlock %d twice %d count %d\n", p, unlock(901), unlock(901), count(901));
+	r = mode(902, 1);
+	printf("mode %d %d\n", r, getmode(902));
+	get(902);
+	get(902);
+	printf("recursive count %d\n", count(902));
+	printf("unlock %d %d %d\n", unlock(902), unlock(902), unlock(902));
+}
+
+static void
+trial(void)
+{
+	_Bool (*flag)(const char *, const char *, _Bool) = sym("_os_trial_factor_get_bool_impl");
+	long (*number)(const char *, long) = sym("_os_trial_factor_get_long_impl");
+	_Bool (*has)(const char *) = sym("_os_trial_factor_has_impl");
+	static const char *values[] = { NULL, "", "a=1", "a/b=12 c=-3 d= e on off=", "n=99999999999999999999 m=x k=7x" };
+	static const char *keys[] = { "a=", "a/b=", "c=", "d=", "e", "on", "off", "n=", "m=", "k=", "zz" };
+
+	for (int v = 0; v < 5; v++) {
+		if (values[v] != NULL)
+			setenv("__TRIFactors", values[v], 1);
+		for (int k = 0; k < 11; k++)
+			printf("%d %s: %ld %d %d %d\n", v, keys[k], number(keys[k], 42), has(keys[k]), flag(keys[k], "off", 0), flag(keys[k], "off", 1));
+	}
+	printf("max %zu\n", *(size_t *)sym("MAX_FACTOR_STRING_LENGTH"));
+}
+
 int
 main(int argc, char **argv)
 {
@@ -380,7 +427,7 @@ main(int argc, char **argv)
 		const char *name;
 		void (*run)(void);
 	} tests[] = { { "featureflags", featureflags }, { "secinit", secinit }, { "sanitizers", sanitizers },
-	    { "coreservices", coreservices }, { "quarantine", quarantine }, { "sandbox", sandbox }, };
+	    { "coreservices", coreservices }, { "quarantine", quarantine }, { "sandbox", sandbox }, { "keymgr", keymgr }, { "trial", trial }, };
 
 	if (argc < 3 || (lib = dlopen(argv[2], RTLD_NOW | RTLD_LOCAL | RTLD_FIRST)) == NULL) {
 		printf("usage: %s NAME LIBRARY (%s)\n", argv[0], argc < 3 ? "" : dlerror());
