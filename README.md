@@ -31,6 +31,9 @@ The system C library layer (what `/usr/lib/libSystem.B.dylib` is made of): `libs
 | libsystem_sanitizers | 57 | 57 | `src/closed/sanitizers`: with no sanitizer switched on; the ASan runtime is not written |
 | libsystem_sandbox | 167 | 167 | `src/closed/sandbox`: the policy calls (`__sandbox_ms`), extensions and `rootless_*` |
 | libsystem_trace | 197 | 197 | `src/closed/trace` |
+| libcache | 34 | 34 | `src/closed/cache`: least recently used eviction (Apple's is adaptive) |
+| libkeymgr | 11 | 11 | `src/closed/keymgr` |
+| libsystem_trial | 6 | 6 | `src/closed/trial` |
 | libsystem_containermanager | 423 | 0 | |
 | libcorecrypto | 1088 | 0 | Apple's published source may not be used (review-only licence) |
 
