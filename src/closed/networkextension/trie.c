@@ -9,6 +9,7 @@
 #include <string.h>
 #include <unistd.h>
 #include "ne.h"
+#include "trie.h"
 
 #define TRIE_MAGIC	0x5061747269636961ULL	/* "Patricia" */
 #define TRIE_VERSION	2
@@ -16,27 +17,6 @@
 #define TERMINAL	0x8000
 #define CHILDREN	96			/* characters 0x20 to 0x7f */
 #define MAX_SIZE	0x100000
-
-struct node {
-	uint16_t start;		/* of its part of the key, in the bytes */
-	uint16_t length;	/* 15 bits, and TERMINAL: a key ends here */
-	uint16_t map;		/* child map */
-	uint16_t data;		/* leaf data, in the bytes */
-	uint16_t data_length;
-};
-
-typedef struct {
-	uint64_t magic, version;
-	struct node *nodes;
-	uint16_t *maps;
-	char *bytes;
-	char *memory;
-	uint16_t max_nodes, max_maps, max_bytes, used_nodes, used_maps, used_bytes, root;
-	uint64_t size, nodes_size, maps_size, bytes_size;
-	bool mapped;
-	double stamp;
-} ne_trie_t;
-_Static_assert(sizeof(ne_trie_t) == 0x70, "size of the trie header");
 
 static struct node *
 new_node(ne_trie_t *t)

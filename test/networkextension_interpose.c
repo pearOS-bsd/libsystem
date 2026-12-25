@@ -6,6 +6,8 @@
 #include <Block.h>
 #include <dispatch/dispatch.h>
 #include <xpc/xpc.h>
+#include <notify.h>
+#include <sys/socket.h>
 #include <sys/sysctl.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -137,12 +139,63 @@ open_other(const char *path, int flags, ...)
 	    { "/Library/Preferences/com.apple.alf.plist", "NE_TEST_ALF" },
 	    { "/var/mobile/Library/terminus/com.apple.necp_drop_dest.plist", "NE_TEST_TERMINUS" },
 	    { "/var/tmp/com.apple.neutil.necp_drop_dest.plist", "NE_TEST_NEUTIL" },
+	    { "/private/var/db/com.apple.networkextension.tracker-info", "NE_TEST_TRACKER" },
 	};
 	for (size_t i = 0; i < sizeof(others) / sizeof(others[0]); i++)
 		if (strcmp(path, others[i].path) == 0 && getenv(others[i].variable) != NULL)
 			path = getenv(others[i].variable);
 	return open(path, flags, mode);
 }
+
+/* the tracker list's notification says what the test gives */
+static int tracker_token = -1;
+static uint64_t tracker_state;
+
+__attribute__((visibility("default"))) void
+ne_test_tracker_state(uint64_t state)
+{
+	tracker_state = state;
+}
+
+static uint32_t
+register_other(const char *name, int *token)
+{
+	uint32_t r = notify_register_check(name, token);
+	if (r == 0 && strcmp(name, "com.apple.nehelper.tracker-info-ready") == 0)
+		tracker_token = *token;
+	return r;
+}
+
+static uint32_t
+check_other(int token, int *changed)
+{
+	if (token != tracker_token)
+		return notify_check(token, changed);
+	*changed = 1;
+	return 0;
+}
+
+static uint32_t
+state_other(int token, uint64_t *state)
+{
+	if (token != tracker_token)
+		return notify_get_state(token, state);
+	*state = tracker_state;
+	return 0;
+}
+
+static int
+option_other(int fd, int level, int name, const void *value, socklen_t length)
+{
+	if (level == SOL_SOCKET && name == 0x1125 && length == 4)
+		printf("  mark %d\n", *(const int *)value);
+	return setsockopt(fd, level, name, value, length);
+}
+
+INTERPOSE(register_other, notify_register_check)
+INTERPOSE(check_other, notify_check)
+INTERPOSE(state_other, notify_get_state)
+INTERPOSE(option_other, setsockopt)
 
 /* net.necp.* is the kernel's: the test gives what is read and sees what is written */
 static unsigned char necp_table[0x144];

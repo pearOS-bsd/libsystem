@@ -1241,6 +1241,238 @@ flow(void)
 	close(s);
 }
 
+static xpc_object_t
+tracker_list(void)
+{
+	static const char *names[] = { "tracker.com", "ads.example.net", "app.metrics.io", "block.me.org", "noowner.com",
+	    "unknown.com", NULL };
+	xpc_object_t reply = xpc_dictionary_create(NULL, NULL, 0);
+	xpc_object_t domains = xpc_array_create(NULL, 0);
+	xpc_object_t dictionary = xpc_dictionary_create(NULL, NULL, 0);
+	size_t bytes = 0;
+
+	for (int i = 0; names[i] != NULL; i++) {
+		xpc_array_set_string(domains, XPC_ARRAY_APPEND, names[i]);
+		bytes += strlen(names[i]) * 3;
+		if (i == 5)
+			continue;
+		xpc_object_t d = xpc_dictionary_create(NULL, NULL, 0);
+		xpc_dictionary_set_string(d, "owner", i == 4 ? "" : "Some Owner Inc.");
+		xpc_dictionary_set_bool(d, "is-web-list", i != 2);
+		xpc_dictionary_set_bool(d, "is-app-list", i != 1);
+		xpc_dictionary_set_bool(d, "can-block-request", i & 1);
+		xpc_dictionary_set_value(dictionary, names[i], d);
+		xpc_release(d);
+	}
+	xpc_dictionary_set_value(reply, "sorted-domains", domains);
+	xpc_dictionary_set_value(reply, "domain-dictionary", dictionary);
+	xpc_dictionary_set_int64(reply, "unique-prefix-count", 16);
+	xpc_dictionary_set_int64(reply, "total-byte-count", bytes + 400);
+	xpc_dictionary_set_int64(reply, "result-code", 0);
+	return reply;
+}
+
+static int tracker_answer;
+
+static xpc_object_t
+tracker_reply(xpc_object_t m)
+{
+	if (tracker_answer == 0)
+		return NULL;
+	xpc_object_t r = tracker_list();
+	if (tracker_answer == 2)
+		xpc_dictionary_set_int64(r, "result-code", 1);
+	return r;
+}
+
+static int
+encode(const char *label, int length, char *out, int size)
+{
+	printf("  encode %.*s %d size %d\n", length, label, length, size);
+	if (size < 8 || label[0] == 'q')
+		return 0;
+	memcpy(out, "xn--abc", 7);
+	return 7;
+}
+
+static void
+tracker(void)
+{
+	F(bool, tracker_context_is_from_web_list, const void *);
+	F(bool, tracker_context_is_from_app_list, const void *);
+	F(bool, tracker_context_can_block_request, const void *);
+	F(const char *, tracker_context_get_domain, const void *);
+	F(const char *, tracker_context_get_domain_owner, const void *);
+	F(bool, tracker_check_info_changed, void);
+	F(void, tracker_clear_cache, void *);
+	F(void, tracker_build_trie, void *, xpc_object_t, xpc_object_t, size_t, size_t, int, double);
+	F(bool, tracker_build_cache, void *, bool *);
+	F(bool, tracker_domain_is_known_tracker, const char **, int, const char **, int *);
+	F(xpc_object_t, tracker_get_ddg_dictionary, void);
+	F(xpc_object_t, tracker_lookup_app_domains, const char *);
+	F(void, tracker_set_test_domains, xpc_object_t);
+	F(bool, tracker_validate_domain, const char *, int, int (*)(const char *, int, char *, int), char *, int,
+	    int *);
+	F(int, socket_set_domains, int, const char **, int);
+	F(void, print_backtrace, void);
+	F(uint16_t, trie_search, void *, const char *, size_t, const char **, size_t *, int, int, int, int *,
+	    bool (*)(const char *, size_t));
+	F(bool, trie_init_from_file, void *, int, double *);
+	F(bool, session_copy_socket_domain_attributes, int, char **, char **, char **, char **);
+	void (*set_reply)(xpc_object_t (*)(xpc_object_t)) = dlsym(RTLD_DEFAULT, "ne_test_set_reply");
+	void (*set_state)(uint64_t) = dlsym(RTLD_DEFAULT, "ne_test_tracker_state");
+	void (*print)(xpc_object_t) = dlsym(RTLD_DEFAULT, "ne_test_print");
+	char path[64] = "/tmp/ne-tracker.XXXXXX";
+	close(mkstemp(path));
+	unlink(path);
+	setenv("NE_TEST_TRACKER", path, 1);
+	set_reply(tracker_reply);
+
+	/* contexts */
+	for (int i = 0; i < 40; i++) {
+		unsigned char c[64] = { 0 };
+		int d = rnd(8), o = rnd(8);
+		memset(c + 2, 'd', d);
+		memset(c + 3 + d, 'o', o);
+		uint16_t h = i < 4 ? i * 5 : (uint16_t)(((d + 1 + o) << 4) + 16 + rnd(8));
+		memcpy(c, &h, 2);
+		const char *domain = tracker_context_get_domain(c);
+		const char *owner = tracker_context_get_domain_owner(c);
+		printf("context %04x %d%d%d %ld %ld\n", h, tracker_context_is_from_web_list(c),
+		    tracker_context_is_from_app_list(c), tracker_context_can_block_request(c),
+		    domain ? (long)(domain - (char *)c) : -1L, owner ? (long)(owner - (char *)c) : -1L);
+	}
+	printf("null %d%d%d %d %d\n", tracker_context_is_from_web_list(NULL), tracker_context_is_from_app_list(NULL),
+	    tracker_context_can_block_request(NULL), tracker_context_get_domain(NULL) != NULL,
+	    tracker_context_get_domain_owner(NULL) != NULL);
+
+	/* names */
+	static const char *names[] = { "a", "a.b", "a..b", ".a", "a.", "-a.com", "a-.com", "a-b.com", "a_b.com",
+	    "a b", "ABC.Com", "1.2.3.4", "\xc3\xa9.com", "www.\xc3\xa9.com", "a.\xc3\xa9.b.cc", "q\xc3\xa9.com",
+	    "\xc3\xa9.\xc3\xa9", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.com",
+	    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.com", "..", "." };
+	for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+		int n = (int)strlen(names[i]), length = -7;
+		printf("valid %zu %d", i, tracker_validate_domain(names[i], n, NULL, NULL, 0, &length));
+		printf(" %d\n", length);
+		static const int sizes[] = { 0, 3, 9, 12, 16, 64 };
+		for (int s = 0; s < 6; s++) {
+			char out[80] = { 0 };
+			length = -7;
+			bool ok = tracker_validate_domain(names[i], n, encode, out, sizes[s], &length);
+			printf("  %d %d %d %s\n", sizes[s], ok, length, ok ? out : "");
+		}
+	}
+	char big[300];
+	memset(big, 'a', sizeof(big));
+	for (int i = 20; i < 300; i += 20)
+		big[i] = '.';
+	for (int n = 0; n < 258; n += n < 2 || n > 250 ? 1 : 31)
+		printf("long %d %d\n", n, tracker_validate_domain(big, n, NULL, NULL, 0, NULL));
+
+	/* the notification */
+	static const uint64_t states[] = { 0, 0, 5, 5, 9, 0, 0 };
+	for (int i = 0; i < 7; i++) {
+		set_state(states[i]);
+		printf("changed %d\n", tracker_check_info_changed());
+	}
+
+	/* the trie */
+	xpc_object_t list = tracker_list();
+	xpc_object_t domains = xpc_dictionary_get_value(list, "sorted-domains");
+	xpc_object_t dictionary = xpc_dictionary_get_value(list, "domain-dictionary");
+	int fd = open(path, O_RDWR | O_CREAT | O_TRUNC, 0600);
+	uint64_t t[14] = { 0 };
+	tracker_build_trie(t, domains, dictionary, 16, 500, fd, 1.5);
+	close(fd);
+	struct stat st = { 0 };
+	stat(path, &st);
+	printf("file %lld\n", (long long)st.st_size);
+	static const char *asked[] = { "tracker.com", "moc.rekcart", "x.tracker.com", "xtracker.com",
+	    "ads.example.net", "app.metrics.io", "block.me.org", "noowner.com", "unknown.com", "com", "org" };
+	for (int i = 0; i < 11; i++) {
+		const char *data = NULL;
+		size_t length = 0;
+		uint16_t r = trie_search(t, asked[i], strlen(asked[i]), &data, &length, 1, 1, '.', NULL, NULL);
+		printf("search %s %d %zu ", asked[i], r != 0xffff, length);
+		for (size_t j = 0; j < length; j++)
+			printf("%02x", (unsigned char)data[j]);
+		printf("\n");
+	}
+	tracker_clear_cache(t);
+	tracker_clear_cache(NULL);
+	uint64_t none[14] = { 0 };
+	tracker_build_trie(none, NULL, dictionary, 16, 500, -1, 0);
+	tracker_build_trie(none, domains, NULL, 16, 500, -1, 0);
+	tracker_build_trie(none, domains, dictionary, 0, 500, -1, 0);
+	tracker_build_trie(none, domains, dictionary, 16, 0, -1, 0);
+	printf("none %d\n", none[5] != 0);
+	xpc_release(list);
+
+	/* what nehelper says */
+	for (tracker_answer = 0; tracker_answer < 3; tracker_answer++) {
+		xpc_object_t d = tracker_get_ddg_dictionary();
+		printf("ddg ");
+		print(d);
+		xpc_object_t a = tracker_lookup_app_domains("org.pearos.x");
+		printf("\nlookup ");
+		print(a);
+		printf("\n");
+		xpc_object_t given = xpc_array_create(NULL, 0);
+		xpc_array_set_string(given, XPC_ARRAY_APPEND, "t.example");
+		tracker_set_test_domains(given);
+		tracker_set_test_domains(NULL);
+		tracker_set_test_domains(list = xpc_string_create("x"));
+	}
+	printf("lookup null %d\n", tracker_lookup_app_domains(NULL) != NULL);
+	tracker_answer = 1;
+
+	/* known trackers, from the file */
+	static const char *ask[][3] = { { "tracker.com" }, { "TRACKER.com." }, { "a.b.tracker.com" },
+	    { "ads.example.net" }, { "nothing.org", "cdn.app.metrics.io" }, { "nothing.org", "noowner.com" },
+	    { "unknown.com" }, { "nothing.org", "other.org" }, { "bad_name", NULL }, { "good.name" }, { "." } };
+	set_state(11);
+	for (int i = 0; i < 11; i++) {
+		int count = ask[i][1] != NULL ? 2 : 1, index = -1;
+		const char *owner = "-";
+		bool known = tracker_domain_is_known_tracker(ask[i], count, &owner, &index);
+		printf("known %d %d %s %d\n", i, known, owner ? owner : "(null)", index);
+		int s = socket(AF_INET, SOCK_STREAM, 0);
+		int r = socket_set_domains(s, ask[i], count);
+		char *a[4] = { 0 };
+		session_copy_socket_domain_attributes(s, &a[0], &a[1], &a[2], &a[3]);
+		printf("set %d %s %s %s %s\n", r, a[0] ?: "-", a[1] ?: "-", a[2] ?: "-", a[3] ?: "-");
+		close(s);
+	}
+	static const char *empty[] = { "" }, *nothing[] = { NULL };
+	printf("set bad %d %d %d %d %d %d\n", socket_set_domains(-1, ask[0], 1), socket_set_domains(0, NULL, 1),
+	    socket_set_domains(0, ask[0], 0), socket_set_domains(0, empty, 1), socket_set_domains(0, nothing, 1),
+	    socket_set_domains(999, ask[0], 1));
+	print_backtrace();
+
+	/* the cache: from the file, then from nehelper when the program may not read it */
+	uint64_t cache[14] = { 0 };
+	bool denied = false;
+	for (int i = 0; i < 4; i++) {
+		set_state(i < 2 ? 12 : 13);
+		if (i == 3)
+			unlink(path);
+		bool r = tracker_build_cache(cache, &denied);
+		printf("cache %d %d %d\n", r, denied, cache[5] != 0);
+	}
+	char *error = NULL;
+	int (*sandbox)(const char *, uint64_t, char **) = dlsym(RTLD_DEFAULT, "sandbox_init");
+	printf("sandbox %d\n", sandbox("(version 1)(allow default)(deny file-read* (literal "
+	    "\"/private/var/db/com.apple.networkextension.tracker-info\"))", 0, &error));
+	for (int i = 0; i < 4; i++) {
+		set_state(14 + i);
+		tracker_answer = i == 2 ? 0 : i == 3 ? 2 : 1;
+		denied = false;
+		bool r = tracker_build_cache(cache, i == 1 ? NULL : &denied);
+		printf("cache %d %d %d\n", r, denied, cache[5] != 0);
+	}
+}
+
 int
 main(int argc, char **argv)
 {
@@ -1258,7 +1490,9 @@ main(int argc, char **argv)
 	    { "session", session },
 	    { "ondemand", ondemand },
 	    { "drop", drop },
-	    { "flow", flow } };
+	    { "flow", flow },
+	    /* last: it sandboxes the process */
+	    { "tracker", tracker } };
 	for (size_t i = 0; i < sizeof(sections) / sizeof(sections[0]); i++)
 		if (strcmp(argv[1], "all") == 0 || strcmp(argv[1], sections[i].name) == 0)
 			sections[i].run();
