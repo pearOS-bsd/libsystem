@@ -185,7 +185,8 @@ dirhelper_suffix(void)
 char *
 _get_user_dir_suffix(void)
 {
-	const char *s = dirhelper_suffix();
+	/* Apple's answers the variable as it is (without the slash it keeps itself) */
+	const char *s = _xpc_runtime_is_app_sandboxed() ? NULL : dyld_process_is_restricted() ? suffix_set : getenv("DIRHELPER_USER_DIR_SUFFIX");
 
 	return s != NULL ? strdup(s) : NULL;
 }

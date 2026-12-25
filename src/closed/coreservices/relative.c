@@ -91,13 +91,17 @@ deny_delete(const char *path)
 static char *
 relative_dir(uid_t uid, const char *volume, char *path, size_t len, bool create, int which)
 {
-	struct statfs fs, home_fs;
+	struct statfs fs, home_fs, data_fs;
 	struct stat st;
 	mode_t mode;
 	int err = 0;
 
 	if (statfs(volume, &fs) != 0)
 		return NULL;
+	/* the sealed system volume stands for its Data volume */
+	if (strcmp(fs.f_mntonname, "/") == 0 && statfs("/System/Volumes/Data", &data_fs) == 0 &&
+	    strcmp(data_fs.f_mntonname, "/System/Volumes/Data") == 0)
+		fs = data_fs;
 	if (fs.f_flags & MNT_RDONLY) {
 		errno = EROFS;
 		return NULL;
