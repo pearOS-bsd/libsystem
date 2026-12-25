@@ -678,6 +678,45 @@ containermanager_phash(void *writer, void *reader, const char *label)
 	printf("duplicate %s\n", create(keys, 40, 0) == NULL ? "none" : "made");
 }
 
+/* the sub paths of the parts of a container, the object setters, and which function each entry of the default seams is */
+static void
+containermanager_parts(void)
+{
+	char *(*part)(uint64_t, uint64_t, const char *) = sym("container_paths_copy_part_subpath");
+	void *(*create)(const unsigned char *, const char *, uint64_t, uint32_t, const char *, const char *, const char *, xpc_object_t,
+	    const char *, bool, bool, const char *, const char *, uint64_t *) = sym("container_object_create");
+	void (*set_uma)(void *, const char *) = sym("container_object_set_user_managed_assets_relative_path");
+	void (*set_creator)(void *, const char *) = sym("container_object_set_creator_codesign_identifier");
+	const char *(*uma)(void *) = sym("container_object_get_user_managed_assets_relative_path");
+	const char *(*creator)(void *) = sym("container_object_get_creator_codesign_identifier");
+	unsigned char uuid[16] = { 1 };
+	uint64_t why = 0;
+
+	for (uint64_t cls = 0; cls <= 16; cls++)
+		for (uint64_t p = 0; p <= 7; p++)
+			for (int with = 0; with < 2; with++) {
+				char *s = part(cls, p, with ? "n" : NULL);
+				printf("part %llu %llu %d %s\n", (unsigned long long)cls, (unsigned long long)p, with, s ? s : "(null)");
+			}
+	void *o = create(uuid, "org.pearos.x", 2, 501, "/tmp/x", NULL, NULL, NULL, NULL, false, false, NULL, NULL, &why);
+	if (o != NULL) {
+		set_uma(o, "a/b");
+		set_creator(o, "org.pearos.creator");
+		printf("set %s %s\n", uma(o), creator(o));
+	}
+	static const struct { const char *name; int count; } seams[] = { { "DISPATCH", 6 }, { "FS", 90 }, { "NOTIFY", 7 }, { "PWD", 7 }, { "QUARANTINE", 11 }, { "SANDBOX", 10 } };
+	((void (*)(void))sym("container_seam_fs_ensure_lazy_loaded"))();
+	for (size_t i = 0; i < sizeof(seams) / sizeof(seams[0]); i++) {
+		char name[64];
+		snprintf(name, sizeof(name), "CM%sSEAM_DEFAULT", seams[i].name);
+		void **table = sym(name);
+		for (int k = 0; k < seams[i].count; k++) {
+			Dl_info info;
+			printf("seam %s %d %s\n", seams[i].name, k, table[k] && dladdr(table[k], &info) && info.dli_sname ? info.dli_sname : "(null)");
+		}
+	}
+}
+
 static void
 containermanager(void)
 {
@@ -740,6 +779,7 @@ containermanager(void)
 	containermanager_forms(apple, lib, "written by Apple, read by it:");
 	containermanager_phash(lib, apple, "written by it, read by Apple:");
 	containermanager_phash(apple, lib, "written by Apple, read by it:");
+	containermanager_parts();
 
 	/* the daemon */
 	for (uint64_t c = 0; c < 16; c++) {
