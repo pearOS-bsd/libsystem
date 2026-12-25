@@ -17,8 +17,10 @@
 #include <unistd.h>
 #include <sys/time.h>
 #include <sys/uio.h>
+#include <sys/wait.h>
 #include <sys/sysctl.h>
 #include <sys/stat.h>
+#include <syslog.h>
 #include <wchar.h>
 #include <dispatch/dispatch.h>
 #include <mach-o/loader.h>
@@ -164,7 +166,14 @@ static void hooks(void)
 	L(c, 1, "hook info %d", 3);
 	L(c, 2, "hook debug %d (below the hook level)", 4);
 	L(c, 17, "hook fault %{private}d", 5);
-	printf("errors +%u faults +%u\n", os_log_errors_count() - e, os_log_faults_count() - f);
+	// In a child: the system's counter crashes on macOS 26.7.2 when its libsystem_trace is used through dlopen.  mac.sh
+	// leaves the "errors" line out of the comparison.
+	pid_t child = fork();
+	if (!child) {
+		printf("errors +%u faults +%u\n", os_log_errors_count() - e, os_log_faults_count() - f);
+		_exit(0);
+	}
+	waitpid(child, NULL, 0);
 	printf("delivered %d\n", n);
 }
 
@@ -402,11 +411,51 @@ static void misc(void)
 	printf("shim %d legacy %d\n", os_log_shim_enabled(NULL), os_log_shim_legacy_logging_enabled());
 }
 
+// The blob the two exported writers fill: {data, length, capacity, limit, flags (1 on the heap, 2 truncated), binary}.
+struct blob { char *p; uint32_t len, cap, max; uint8_t flags[4]; };
+static void show_blob(const char *what, struct blob *b, const char *stack, size_t n)
+{
+	// the capacity after growing is each library's own
+	printf("%s len %u max %u flags %02x own %d:", what, b->len, b->max, b->flags[0], b->p == stack);
+	for (size_t i = 0; i < n && i < b->len; i++) printf(" %02x", (uint8_t)b->p[i]);
+	printf("\n");
+}
+static void blobs(void)
+{
+	puts("== blobs");
+	F(void, os_log_fmt_compose, struct blob *, const char *, int, int, int, const uint8_t *, const uint8_t *, uint16_t, const uint8_t *, uint16_t)
+	F(void *, os_log_backtrace_create_from_pcs, void *const *, int)
+	F(void, os_log_backtrace_serialize_to_blob, void *, struct blob *)
+	// a flattened buffer: 7, a public string at 0 of the public data, a string at 0 of the private data, a number
+#define CFMT "blob %d %{public}s %s %d|"
+	static const uint8_t args[] = { 3, 4, 0, 4, 7, 0, 0, 0, 0x22, 4, 0, 0, 3, 0, 0x21, 4, 0, 0, 7, 0, 0, 4, 5, 0, 0, 0 };
+	static const uint8_t pub[] = "pu", priv[] = "secret";
+	const struct { uint32_t cap, max; int level; } t[] = { { 128, 0x10000, 0 }, { 128, 0x10000, 2 }, { 4, 0x10000, 2 }, { 8, 12, 2 }, { 8, 8, 2 } };
+	for (int i = 0; i < 5; i++) {
+		char stack[128] = { 0 };
+		struct blob b = { stack, 0, t[i].cap, t[i].max, { 0 } };
+		os_log_fmt_compose(&b, CFMT, 2, t[i].level, 0, args, pub, sizeof pub, priv, sizeof priv);
+		show_blob("compose", &b, stack, 64);
+	}
+	void *pcs[3] = { (void *)&blobs, (void *)&show_blob, NULL };
+	void *bt = os_log_backtrace_create_from_pcs(pcs, 3);
+	const struct { uint32_t cap, max; } u[] = { { 128, 0x10000 }, { 8, 0x10000 }, { 8, 16 } };
+	for (int i = 0; i < 3; i++) {
+		char stack[128] = { 0 };
+		struct blob b = { stack, 0, u[i].cap, u[i].max, { 0 } };
+		os_log_backtrace_serialize_to_blob(bt, &b);
+		show_blob("backtrace", &b, stack, 4);
+	}
+}
+
 int main(int argc, char **argv)
 {
 	setvbuf(stdout, NULL, _IONBF, 0);
 	setenv("TZ", "UTC", 1);
 	if (argc < 2) return 2;
+	// The system's log runs once first: ours is a second copy here, and libdispatch's firehose buffer asks the system's libsystem_trace
+	// for its metadata, which crashes when that copy never logged.
+	syslog(LOG_ERR, "trace_test");
 	lib = dlopen(argv[1], RTLD_NOW | RTLD_LOCAL);
 	if (!lib) { puts(dlerror()); return 1; }
 	l_create = dlsym(lib, "os_log_create");
@@ -416,7 +465,7 @@ int main(int argc, char **argv)
 	const char *only = argc > 2 ? argv[2] : NULL;
 #define RUN(n, call) if (!only || !strcmp(only, n)) call
 	RUN("formats", formats()); RUN("packs", packs()); RUN("enablement", enablement()); RUN("hooks", hooks()); RUN("activities", activities());
-	RUN("signposts", signposts()); RUN("helpers", helpers(argv[0])); RUN("rtlog", rtlog()); RUN("backtrace", backtraces()); RUN("misc", misc());
+	RUN("signposts", signposts()); RUN("helpers", helpers(argv[0])); RUN("rtlog", rtlog()); RUN("backtrace", backtraces()); RUN("misc", misc()); RUN("blobs", blobs());
 	puts("done");
 	return 0;
 }

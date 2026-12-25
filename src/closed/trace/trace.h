@@ -64,7 +64,8 @@ HIDDEN uint32_t prefs_generation(void);
 HIDDEN bool log_is_static_disabled(os_log_t);
 
 // ---- growable text buffer
-typedef struct blob_s { char *p; uint32_t len, cap, max; bool heap, truncated, binary; } blob_t;
+// the layout of the blob os_log_fmt_compose and os_log_backtrace_serialize_to_blob take (measured on 26.7.2)
+typedef struct blob_s { char *p; uint32_t len, cap, max; uint8_t heap:1, truncated:1; bool binary; } blob_t;
 #define BLOB_ON(b, stack) blob_t b = { stack, 0, sizeof(stack), 0x10000, false, false, false }; (stack)[0] = 0
 HIDDEN uint32_t blob_add(blob_t *, const void *, size_t);
 HIDDEN void blob_adds(blob_t *, const char *);
@@ -76,7 +77,7 @@ HIDDEN char *blob_detach(blob_t *, size_t *len);
 
 // ---- format buffers (the layout clang's __builtin_os_log_format writes)
 typedef struct { blob_t pub, priv; } flat_t;
-HIDDEN void fmt_compose(blob_t *out, const char *fmt, const uint8_t *buf, size_t len, const uint8_t *priv, size_t privlen, bool reveal);
+HIDDEN void fmt_compose(blob_t *out, const char *fmt, const uint8_t *buf, size_t len, const uint8_t *priv, size_t privlen, const uint8_t *pub, size_t publen, bool reveal);
 // Copies the arguments out of a buffer of pointers into one that stands alone: strings and data go to pub or priv and the item keeps {offset, length}.
 HIDDEN bool fmt_flatten(flat_t *, const char *fmt, const uint8_t *buf, uint32_t len, int saved_errno, bool private_on);
 

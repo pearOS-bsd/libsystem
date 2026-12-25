@@ -166,7 +166,7 @@ EXPORT char *os_log_copy_message_string(os_log_message_t m)
 {
 	if (!m->buffer) return strdup(m->format);
 	char stack[1024]; BLOB_ON(out, stack);
-	fmt_compose(&out, m->format, m->buffer, m->buffer_sz, m->privdata ? m->privdata : (const uint8_t *)"", m->privdata_sz, m->flags & 1);
+	fmt_compose(&out, m->format, m->buffer, m->buffer_sz, m->privdata ? m->privdata : (const uint8_t *)"", m->privdata_sz, NULL, 0, m->flags & 1);
 	return blob_detach(&out, NULL);
 }
 
@@ -324,7 +324,7 @@ void log_emit(struct emit_args *a)
 	if (compose) {
 		char stack[1024]; BLOB_ON(out, stack);
 		errno = a->err;
-		fmt_compose(&out, a->fmt, (const uint8_t *)f.pub.p, f.pub.len, (const uint8_t *)f.priv.p, f.priv.len, private_on);
+		fmt_compose(&out, a->fmt, (const uint8_t *)f.pub.p, f.pub.len, (const uint8_t *)f.priv.p, f.priv.len, NULL, 0, private_on);
 		*a->compose_into = compose_result(&out, a->compose_fixed, a->compose_cap);
 	}
 	if (enabled) {
@@ -416,7 +416,7 @@ EXPORT char *os_log_pack_compose(void *pack, os_log_t log, uint8_t type, char *b
 	log_apply_prefs(log);
 	char stack[1024]; BLOB_ON(b, stack);
 	int saved = errno; errno = e;
-	fmt_compose(&b, (const char *)w[5], (uint8_t *)pack + 0x44, n, NULL, 0, (g_env_flags & ENV_PRIVATE) || (log->prefs & PREF_PRIVATE_DATA));
+	fmt_compose(&b, (const char *)w[5], (uint8_t *)pack + 0x44, n, NULL, 0, NULL, 0, (g_env_flags & ENV_PRIVATE) || (log->prefs & PREF_PRIVATE_DATA));
 	errno = saved;
 	return compose_result(&b, buf && size ? buf : NULL, size);
 }

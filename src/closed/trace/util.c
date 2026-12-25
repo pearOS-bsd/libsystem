@@ -392,13 +392,16 @@ EXPORT bool os_log_fmt_extract_symptom(const uint8_t *buf, size_t len, uint32_t 
 }
 EXPORT void *os_log_fmt_get_plugin(const char *name, size_t len) { (void)name; (void)len; return NULL; }
 
-// os_log_fmt_compose as exported: into a caller's blob
-EXPORT void os_log_fmt_compose(blob_t *out, const char *fmt, int privacy, int flags, int ptrsize, const uint8_t *buf, size_t len, void *a7, const uint8_t *priv, uint16_t privlen)
+// os_log_fmt_compose as exported: a flattened buffer (the items name data in pubdata and privdata) into a caller's blob.
+// style 2 is os_log's; from level 2 private arguments are shown.  The signature is the one of 26.7.2, measured.
+EXPORT void os_log_fmt_compose(blob_t *out, const char *fmt, int style, int level, int err, const uint8_t *buf,
+	const uint8_t *pubdata, uint16_t publen, const uint8_t *privdata, uint16_t privlen)
 {
-	(void)flags; (void)ptrsize; (void)a7;
-	uint32_t n = (uint32_t)len;
-	const uint8_t *data = priv; size_t dl = privlen;
-	fmt_compose(out, fmt, buf, n, data, dl, privacy >= 2);
+	(void)style;
+	size_t len = 2;
+	for (unsigned i = 0; i < buf[1]; i++) len += 2 + buf[len + 1];
+	errno = err;
+	fmt_compose(out, fmt, buf, len, privdata ? privdata : (const uint8_t *)"", privdata ? privlen : 0, pubdata, publen, level >= 2);
 }
 
 

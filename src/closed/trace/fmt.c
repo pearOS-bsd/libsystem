@@ -206,8 +206,8 @@ static void add_object(blob_t *b, void *obj)
 }
 
 // Composes fmt with the arguments of buf.  Flattened buffers (priv or pub data, items of strings being {u16 offset, u16 length})
-// pass the data area in priv with privlen != 0 or reveal; live buffers (items are pointers) pass priv == NULL.
-void fmt_compose(blob_t *out, const char *fmt, const uint8_t *buf, size_t len, const uint8_t *area, size_t arealen, bool reveal)
+// pass the data area in priv (public items' data in pub, when it is apart); live buffers (items are pointers) pass priv == NULL.
+void fmt_compose(blob_t *out, const char *fmt, const uint8_t *buf, size_t len, const uint8_t *area, size_t arealen, const uint8_t *pub, size_t publen, bool reveal)
 {
 	const uint8_t *p = buf + 2, *end = buf + len;
 	unsigned left = len >= 2 ? buf[1] : 0;
@@ -246,8 +246,9 @@ void fmt_compose(blob_t *out, const char *fmt, const uint8_t *buf, size_t len, c
 			uint16_t off = 0, l = 0;
 			if (size != 4) goto mismatch;
 			memcpy(&off, data, 2); memcpy(&l, data + 2, 2); l &= 0x7fff;
-			if ((size_t)off + l > arealen) goto mismatch;
-			ptr = area + off; dlen = l; have = l != 0;
+			bool apart = pub && !(desc & 1);
+			if ((size_t)off + l > (apart ? publen : arealen)) goto mismatch;
+			ptr = (apart ? pub : area) + off; dlen = l; have = l != 0;
 		} else if (indirect) {
 			ptr = (const void *)(uintptr_t)scalar(data, size, false); dlen = prec > 0 ? (unsigned)prec : 0; have = ptr != NULL;
 		}
