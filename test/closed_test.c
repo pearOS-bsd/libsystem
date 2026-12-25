@@ -420,6 +420,66 @@ trial(void)
 	printf("max %zu\n", *(size_t *)sym("MAX_FACTOR_STRING_LENGTH"));
 }
 
+static void released(void *v, void *ud) { (void)ud; printf("value released %s\n", (char *)v); }
+static void key_released(void *k, void *ud) { (void)ud; printf("key released %s\n", (char *)k); }
+
+static void
+cache(void)
+{
+	int (*create)(const char *, const void *, void **) = sym("cache_create");
+	int (*set)(void *, void *, void *, size_t) = sym("cache_set_and_retain");
+	int (*get)(void *, void *, void **) = sym("cache_get_and_retain");
+	int (*rel)(void *, void *) = sym("cache_release_value");
+	int (*rm)(void *, void *) = sym("cache_remove");
+	int (*rmall)(void *) = sym("cache_remove_all");
+	int (*destroy)(void *) = sym("cache_destroy");
+	void (*info)(void *, void *) = sym("cache_get_info");
+	int (*with)(void *, _Bool (^)(const void *, const void *)) = sym("cache_remove_with_block");
+	int (*invoke)(void *, void (*)(void *, void *, void *), void *) = sym("cache_invoke");
+	void (*count_hint)(void *, unsigned) = sym("cache_set_count_hint");
+	struct { uint32_t version; void *hash, *equal, *kretain, *krelease, *vrelease, *purge, *nonpurge, *ud, *vretain; } a = { 1,
+	    sym("cache_key_hash_cb_cstring"), sym("cache_key_is_equal_cb_cstring"), 0, (void *)key_released, (void *)released, 0, 0, 0, 0 };
+	struct { uint32_t version, keys, values, lookups, unused[2]; size_t cost; } i;
+	void *c = NULL, *v;
+#define INFO() do { memset(&i, 0, sizeof(i)); info(c, &i); printf("info %u %u %u %zu\n", i.version, i.keys, i.values, i.cost); } while (0)
+#define GET(k) do { v = NULL; int r_ = get(c, k, &v); printf("get %s: %d %s\n", k, r_, v ? (char *)v : "-"); if (r_ == 0) rel(c, v); } while (0)
+	printf("create %d %d\n", create("t", NULL, &c), create("t", &a, &c));
+	printf("set %d %d %d\n", set(c, "a", "A", 1), set(c, "b", "B", 2), set(c, "b2", "B", 2));
+	printf("set null %d\n", set(c, NULL, "x", 1));
+	INFO();
+	GET("a");
+	GET("zz");
+	printf("release %d\n", rel(c, "A"));
+	printf("release again %d\n", rel(c, "A"));
+	printf("release unknown %d\n", rel(c, "nothing"));
+	printf("remove %d %d\n", rm(c, "a"), rm(c, "a"));
+	printf("remove b %d\n", rm(c, "b"));
+	GET("b2");
+	printf("release B %d %d\n", rel(c, "B"), rel(c, "B"));
+	printf("replace %d %d\n", set(c, "k", "one", 5), set(c, "k", "two", 7));
+	rel(c, "one");
+	rel(c, "two");
+	INFO();
+	__block int n = 0;
+	printf("with %d\n", with(c, ^_Bool(const void *k, const void *val) { n++; return strcmp(val, "two") == 0 && k != NULL; }));
+	printf("saw %d\n", n);
+	INFO();
+	printf("rmall %d\n", rmall(c));
+	INFO();
+	set(c, "x", "X", 0);
+	rel(c, "X");
+	printf("invoke %d\n", invoke(c, NULL, NULL));
+	count_hint(c, 1);
+	printf("hint %u\n", ((unsigned (*)(void *))sym("cache_get_count_hint"))(c));
+	set(c, "y", "Y", 0);
+	rel(c, "Y");
+	INFO();
+	GET("x");
+	GET("y");
+	printf("name %s\n", ((const char *(*)(void *))sym("cache_get_name"))(c));
+	printf("destroy %d\n", destroy(c));
+}
+
 int
 main(int argc, char **argv)
 {
@@ -427,7 +487,7 @@ main(int argc, char **argv)
 		const char *name;
 		void (*run)(void);
 	} tests[] = { { "featureflags", featureflags }, { "secinit", secinit }, { "sanitizers", sanitizers },
-	    { "coreservices", coreservices }, { "quarantine", quarantine }, { "sandbox", sandbox }, { "keymgr", keymgr }, { "trial", trial }, };
+	    { "coreservices", coreservices }, { "quarantine", quarantine }, { "sandbox", sandbox }, { "keymgr", keymgr }, { "trial", trial }, { "cache", cache }, };
 
 	if (argc < 3 || (lib = dlopen(argv[2], RTLD_NOW | RTLD_LOCAL | RTLD_FIRST)) == NULL) {
 		printf("usage: %s NAME LIBRARY (%s)\n", argv[0], argc < 3 ? "" : dlerror());
