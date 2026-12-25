@@ -4,6 +4,7 @@
  *   closed_test featureflags|secinit|sanitizers|coreservices|quarantine|sandbox LIBRARY
  * test/closed.sh builds ours, runs both and compares the lines.
  */
+#include <ctype.h>
 #include <dirent.h>
 #include <dlfcn.h>
 #include <errno.h>
@@ -18,6 +19,8 @@
 
 typedef void *xpc_object_t;
 extern xpc_object_t xpc_create_from_plist(const void *, size_t);
+extern size_t xpc_dictionary_get_count(xpc_object_t);
+extern char *xpc_copy_description(xpc_object_t);
 extern size_t xpc_array_get_count(xpc_object_t);
 extern const char *xpc_array_get_string(xpc_object_t, size_t);
 extern bool xpc_dictionary_apply(xpc_object_t, bool (^)(const char *, xpc_object_t));
@@ -488,6 +491,91 @@ cache(void)
  */
 typedef struct { unsigned int val[8]; } token_t;
 
+/* a value as text, dictionary keys sorted */
+static void
+dump(xpc_object_t o)
+{
+	if (o == NULL) {
+		printf("-");
+		return;
+	}
+	char *d = xpc_copy_description(o), *p, *q;
+	/* the addresses differ from run to run */
+	for (p = q = d; *p != '\0';)
+		if (p[0] == '0' && p[1] == 'x') {
+			for (p += 2; isxdigit((unsigned char)*p); p++)
+				;
+		} else
+			*q++ = *p++;
+	*q = '\0';
+	/* sorted lines: a dictionary has no order */
+	char *line[2048];
+	int n = 0;
+	for (p = strtok(d, "\n"); p != NULL && n < 2048; p = strtok(NULL, "\n"))
+		line[n++] = p;
+	for (int i = 1; i < n; i++)
+		for (int j = i; j > 0 && strcmp(line[j - 1], line[j]) > 0; j--)
+			p = line[j], line[j] = line[j - 1], line[j - 1] = p;
+	for (int i = 0; i < n; i++)
+		printf("%s;", line[i]);
+	free(d);
+}
+
+/* libsystem_eligibility: reads only what eligibilityd keeps; the calls that would change something are given arguments the daemon refuses */
+static void
+eligibility(void)
+{
+	uint64_t (*for_name)(const char *) = sym("os_eligibility_domain_for_name");
+	const char *(*note)(uint64_t) = sym("os_eligibility_get_domain_notification_name");
+	int (*get)(uint64_t, uint64_t *, uint64_t *, xpc_object_t *, xpc_object_t *) = sym("os_eligibility_get_domain_answer");
+	int (*all)(xpc_object_t *) = sym("os_eligibility_get_all_domain_answers");
+	int (*load)(uint64_t, xpc_object_t *) = sym("load_eligibility_answers");
+	xpc_object_t (*locations)(void) = sym("os_eligibility_precise_locations");
+	const char *(*text)(uint32_t) = sym("os_eligibility_get_error_description");
+
+	for (uint64_t i = 0; i < 230; i++) {
+		uint64_t a = 99, s = 99;
+		xpc_object_t st = NULL, cx = NULL;
+		const char *n = note(i);
+		int r = get(i, &a, &s, &st, &cx);
+		printf("%llu %s r=%d a=%llu s=%llu ", i, n ? n : "-", r, a, s);
+		dump(st);
+		dump(cx);
+		printf("\n");
+	}
+	const char *names[] = { "OS_ELIGIBILITY_DOMAIN_INVALID", "OS_ELIGIBILITY_DOMAIN_HYDROGEN", "OS_ELIGIBILITY_DOMAIN_GREYMATTER", "no" };
+	for (int i = 0; i < 4; i++)
+		printf("%s = %llu\n", names[i], for_name(names[i]));
+	for (uint32_t i = 0; i < 18; i++)
+		printf("error %u %s\n", i, text(i) ? text(i) : "(null)");
+	xpc_object_t o = NULL;
+	int r = all(&o);
+	printf("all %d ", r);
+	dump(o);
+	printf("\n");
+	for (uint64_t t = 0; t < 3; t++) {
+		o = NULL;
+		r = load(t, &o);
+		printf("load %llu: %d %zu\n", t, r, o ? xpc_dictionary_get_count(o) : 0);
+	}
+	dump(locations());
+	printf("\n");
+
+	int (*reset)(uint64_t) = sym("os_eligibility_reset_domain");
+	int (*input)(uint64_t, xpc_object_t, uint64_t) = sym("os_eligibility_set_input");
+	int (*force)(uint64_t, uint64_t, xpc_object_t) = sym("os_eligibility_force_domain_answer");
+	int (*force_set)(uint64_t, uint64_t, xpc_object_t) = sym("os_eligibility_force_domain_set_answers");
+	int (*sysdiagnose)(const char *) = sym("os_eligibility_dump_sysdiagnose_data_to_dir");
+	printf("reset %d input %d force %d set %d sysdiagnose %d\n", reset(0), input(0, NULL, 0), force(0, 0, NULL), force_set(0, 0, NULL), sysdiagnose(NULL));
+	static const char *const get_names[] = { "os_eligibility_get_internal_state", "os_eligibility_get_state_dump", "os_eligibility_diff_mobile_asset" };
+	for (int i = 0; i < 3; i++) {
+		int (*f)(xpc_object_t *) = sym(get_names[i]);
+		o = NULL;
+		r = f(&o);
+		printf("%s: %d %d, without a place %d\n", get_names[i], r, o != NULL, f(NULL));
+	}
+}
+
 static void
 containermanager_forms(void *writer, void *reader, const char *label)
 {
@@ -663,7 +751,7 @@ main(int argc, char **argv)
 		const char *name;
 		void (*run)(void);
 	} tests[] = { { "featureflags", featureflags }, { "secinit", secinit }, { "sanitizers", sanitizers },
-	    { "coreservices", coreservices }, { "quarantine", quarantine }, { "sandbox", sandbox }, { "keymgr", keymgr }, { "trial", trial }, { "cache", cache }, { "containermanager", containermanager }, };
+	    { "coreservices", coreservices }, { "quarantine", quarantine }, { "sandbox", sandbox }, { "keymgr", keymgr }, { "trial", trial }, { "cache", cache }, { "containermanager", containermanager }, { "eligibility", eligibility }, };
 
 	if (argc < 3 || (lib = dlopen(argv[2], RTLD_NOW | RTLD_LOCAL | RTLD_FIRST)) == NULL) {
 		printf("usage: %s NAME LIBRARY (%s)\n", argv[0], argc < 3 ? "" : dlerror());
