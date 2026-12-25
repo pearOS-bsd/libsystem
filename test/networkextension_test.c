@@ -148,6 +148,172 @@ trie(void)
 	}
 }
 
+static void
+simple(void)
+{
+	static const char *const conf[] = { "on_demand", "app_vpn", "always_on_vpn", "content_filter", "dns_proxy",
+	    "path_controller", "dns_settings", "local_communication", "vpn_include_all_networks", "relay", "urlfilter",
+	    "vpn" };
+	for (size_t i = 0; i < sizeof(conf) / sizeof(conf[0]); i++) {
+		char name[80];
+		snprintf(name, sizeof(name), "ne_session_%s_configs_present", conf[i]);
+		bool (*f)(void) = sym(name);
+		printf("%s %d\n", conf[i], f());
+	}
+	static const char *const flags[] = { "ne_session_requires_flow_divert", "ne_session_vod_evaluate_connection_present",
+	    "ne_session_should_disable_nexus", "ne_session_disable_restrictions", "ne_session_fallback_advisory",
+	    "ne_session_applications_have_local_network_entitlements", "ne_session_is_safeboot",
+	    "ne_session_always_on_vpn_configs_present_at_boot", "ne_session_use_as_system_vpn",
+	    "nelog_is_info_logging_enabled", "nelog_is_debug_logging_enabled", "nelog_is_extra_vpn_logging_enabled",
+	    "ne_tracker_check_is_hostname_blocked", "ne_tracker_should_save_stacktrace" };
+	for (size_t i = 0; i < sizeof(flags) / sizeof(flags[0]); i++) {
+		bool (*f)(void) = sym(flags[i]);
+		printf("%s %d\n", flags[i], f());
+	}
+	static const char *const numbers[] = { "ne_tracker_check_tcc", "ne_tracker_get_disposition",
+	    "ne_session_policy_match_get_service_action", "ne_session_policy_match_get_service",
+	    "ne_session_copy_policy_match", "ne_session_policy_match_get_service_type",
+	    "ne_tracker_copy_current_stacktrace" };
+	for (size_t i = 0; i < sizeof(numbers) / sizeof(numbers[0]); i++) {
+		int (*f)(void) = sym(numbers[i]);
+		printf("%s %d\n", numbers[i], f());
+	}
+	F(uint64_t, get_configuration_generation, void);
+	F(uint64_t, session_fallback_default, void);
+	printf("generation %llu fallback %llu\n", (unsigned long long)get_configuration_generation(),
+	    (unsigned long long)session_fallback_default());
+	printf("at boot %d\n", ((bool (*)(void *, void *))sym("ne_session_is_always_on_vpn_enabled"))(NULL, NULL));
+
+	static const char *const strings[] = { "ne_session_status_to_string", "ne_session_type_to_string",
+	    "ne_session_stop_reason_to_string", "ne_session_info_type_to_string" };
+	for (int s = 0; s < 4; s++) {
+		const char *(*f)(int) = sym(strings[s]);
+		for (int i = -1; i < 45; i++)
+			printf("%d %d %s\n", s, i, f(i));
+	}
+
+	F(bool, is_sockaddr_valid, const void *, size_t);
+	for (int family = 0; family < 40; family += 1)
+		for (int len = 0; len < 40; len++) {
+			unsigned char a[64] = { len, family };
+			if (is_sockaddr_valid(a, 16) || is_sockaddr_valid(a, len) || is_sockaddr_valid(a, len + 1))
+				printf("sa %d %d %d%d%d\n", family, len, is_sockaddr_valid(a, 16),
+				    is_sockaddr_valid(a, len), is_sockaddr_valid(a, len + 1));
+		}
+
+	/* network agents */
+	F(bool, session_agent_get_advisory, const void *, int, bool *, bool *, bool *, bool *, int *, const char **,
+	    const char **);
+	F(int, session_agent_get_advisory_interface_index, const void *, int, bool *);
+	F(bool, session_get_config_id_from_network_agent, const void *, unsigned char *, uint32_t *);
+	static unsigned char agent[0xd8 + 0x100];
+	for (int round = 0; round < 200; round++) {
+		for (size_t i = 0; i < sizeof(agent); i++)
+			agent[i] = rnd(256);
+		strcpy((char *)agent + 16, rnd(8) ? "NetworkExtension" : "Other");
+		strcpy((char *)agent + 48, rnd(8) ? "PathController" : "Other");
+		uint32_t size = rnd(8) == 0 ? 7 : rnd(2) ? 0x8c : 0x28;
+		memcpy(agent + 0xd4, &size, 4);
+		for (int i = 0; i < 4; i++) {
+			int32_t v = rnd(5);
+			memcpy(agent + 0x110 + 4 * i, &v, 4);
+		}
+		int index = 1 + rnd(5);
+		bool b[4] = { 0 };
+		int v = -1;
+		const char *s1 = NULL, *s2 = NULL;
+		bool r = session_agent_get_advisory(agent, index, &b[0], &b[1], &b[2], &b[3], &v, &s1, &s2);
+		printf("agent %d %d%d%d%d %d %ld %ld", r, b[0], b[1], b[2], b[3], v,
+		    s1 ? (long)((unsigned char *)s1 - agent) : -1, s2 ? (long)((unsigned char *)s2 - agent) : -1);
+		bool flag = false;
+		printf(" index %d", session_agent_get_advisory_interface_index(agent, index, &flag));
+		printf(" %d", flag);
+		unsigned char id[16] = { 0 };
+		uint32_t type = 0;
+		r = session_get_config_id_from_network_agent(agent, id, &type);
+		printf(" id %d %llx %x\n", r, fnv(id, 16), type);
+	}
+}
+
+static void
+dump_attributes(int fd)
+{
+	unsigned char b[1024] = { 0 };
+	socklen_t n = sizeof(b);
+	int r = getsockopt(fd, SOL_SOCKET, 0x1109, b, &n);
+	printf(" raw %d %d %llx", r, r ? 0 : (int)n, r ? 0 : fnv(b, n));
+	int mark = -1;
+	socklen_t m = sizeof(mark);
+	r = getsockopt(fd, SOL_SOCKET, 0x1126, &mark, &m);
+	printf(" mark %d %d\n", r, mark);
+}
+
+static void
+sockets(void)
+{
+	F(bool, session_set_socket_attributes, int, const char *, const char *);
+	F(bool, session_set_socket_tracker_attributes, int, const char *, const char *, const char *);
+	F(bool, session_set_socket_context_attribute, int, const char *);
+	F(bool, session_copy_socket_attributes, int, char **, char **);
+	F(bool, session_copy_socket_domain_attributes, int, char **, char **, char **, char **);
+	F(int, socket_set_attribution, int, int);
+	F(int, socket_set_website_attribution, int, const char *);
+	F(int, socket_set_is_app_initiated, int, int);
+	static const char *const values[] = { NULL, "a", "apple.com", "apple.com.", ".", "",
+	    "a-very-long-domain-name-a-very-long-domain-name-a-very-long-domain-name-a-very-long-domain-name-a-very-long-domain-name-a-very-long-domain-name-a-very-long-domain-name-a-very-long-domain-name-a-very-long-domain-name-a-very-long-domain-name-a-very-long-domain-name-a-very-long-domain-name." };
+	for (int round = 0; round < 200; round++) {
+		int fd = socket(AF_INET, round & 1 ? SOCK_STREAM : SOCK_DGRAM, 0);
+		const char *a = values[rnd(7)], *b = values[rnd(7)], *c = values[rnd(7)];
+		int what = rnd(6);
+		int r = 0;
+		if (what == 0)
+			r = session_set_socket_attributes(fd, a, b);
+		else if (what == 1)
+			r = session_set_socket_tracker_attributes(fd, a, b, c);
+		else if (what == 2)
+			r = session_set_socket_context_attribute(fd, a);
+		else if (what == 3)
+			r = socket_set_attribution(fd, rnd(4));
+		else if (what == 4)
+			r = socket_set_website_attribution(fd, a);
+		else
+			r = socket_set_is_app_initiated(fd, rnd(3));
+		printf("set %d %d", what, r);
+		dump_attributes(fd);
+		char *o[6] = { 0 };
+		r = session_copy_socket_attributes(fd, &o[0], &o[1]);
+		printf(" copy %d", r);
+		r = session_copy_socket_domain_attributes(fd, &o[2], &o[3], &o[4], &o[5]);
+		printf(" domain %d", r);
+		for (int i = 0; i < 6; i++)
+			printf(" [%s]", o[i] ? o[i] : "-");
+		printf("\n");
+		close(fd);
+	}
+	printf("bad %d %d %d %d %d\n", session_set_socket_attributes(-1, "a", "b"),
+	    session_set_socket_attributes(1000, NULL, NULL), socket_set_attribution(-1, 1),
+	    socket_set_attribution(1000, 1), socket_set_website_attribution(1000, NULL));
+	printf("none %d %d %d\n", session_copy_socket_attributes(1000, NULL, NULL),
+	    session_copy_socket_domain_attributes(1000, NULL, NULL, NULL, NULL),
+	    session_copy_socket_attributes(-1, NULL, NULL));
+}
+
+/* the data the library exports */
+static void
+data(void)
+{
+	static const char *const names[] = { "ne_privacy_dns_netagent_id", "ne_privacy_proxy_netagent_id",
+	    "NE_TRACKER_MAX_BACKTRACE_SIZE", "NE_TRACKER_MAX_PROCNAME_SIZE", "g_ne_read_uuid_cache",
+	    "g_ne_uuid_cache_hit" };
+	for (int i = 0; i < 6; i++) {
+		const unsigned char *p = dlsym(lib, names[i]);
+		printf("%s", names[i]);
+		for (int j = 0; p != NULL && j < (i < 2 ? 16 : i < 4 ? 4 : 1); j++)
+			printf(" %02x", p[j]);
+		printf("\n");
+	}
+}
+
 int
 main(int argc, char **argv)
 {
@@ -159,7 +325,8 @@ main(int argc, char **argv)
 	static const struct {
 		const char *name;
 		void (*run)(void);
-	} sections[] = { { "trie", trie } };
+	} sections[] = { { "trie", trie }, { "simple", simple }, { "sockets", sockets },
+	    { "data", data } };
 	for (size_t i = 0; i < sizeof(sections) / sizeof(sections[0]); i++)
 		if (strcmp(argv[1], "all") == 0 || strcmp(argv[1], sections[i].name) == 0)
 			sections[i].run();
