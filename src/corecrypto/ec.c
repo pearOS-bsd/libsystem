@@ -212,33 +212,77 @@ int ccec_make_priv(size_t bits, size_t xlen, const uint8_t *x, size_t ylen, cons
 	return e ? e : ccn_read_uint(key->cp->n, ec_k(key), klen, k);
 }
 
-/* FIPS 186-4 B.4.2, testing candidates: as many random bytes as the order has, again while the value is not below order - 1; k is one more */
-int ccec_generate_key_fips(ccec_const_cp_t cp, struct ccrng_state *rng, ccec_full_ctx_t key)
+/* FIPS 186-4 B.4.2, testing candidates: as many random words as the order has, again while the value is not below order - 1; k is one more */
+static int candidate(ccec_const_cp_t cp, struct ccrng_state *rng, BIGNUM *k)
 {
 	const struct cczp *q = ec_zq(cp);
-	size_t b = (q->bitlen + 7) / 8;
-	uint8_t r[EC_MAX_BYTES];
-	BIGNUM *limit = bn_of(q->ccn, q->n), *k = BN_new();
-	int e = 0;
+	size_t w = 8 * q->n;
+	uint8_t r[8 * EC_MAX_N];
+	BIGNUM *limit = bn_of(q->ccn, q->n);
+	int e;
 	BN_sub_word(limit, 1);
-	key->cp = cp;
-	e = rng->generate(rng, b, r);	/* macOS draws once before the candidates (its blinding): a repeating generator gives the same keys */
-	while (!e) {
-		if ((e = rng->generate(rng, b, r))) break;
-		r[b - 1] &= 0xff >> (8 * b - q->bitlen);
-		BN_lebin2bn(r, (int)b, k);	/* the bytes are the number's words as they lie, as macOS takes them */
-		if (BN_cmp(k, limit) < 0) break;
+	for (;;) {
+		if ((e = rng->generate(rng, w, r))) break;
+		BN_lebin2bn(r, (int)w, k);	/* the bytes are the number's words as they lie, as macOS takes them */
+		if (BN_num_bits(k) > (int)q->bitlen) BN_mask_bits(k, (int)q->bitlen);
+		if (BN_cmp(k, limit) < 0) { BN_add_word(k, 1); break; }
 	}
+	cc_clear(sizeof r, r);
+	BN_free(limit);
+	return e;
+}
+/* macOS also draws to blind and to check the new key; the same draws here, so that a repeating generator leaves both in the same state.
+ * 'q' stands for one number of the order's words, 'b' for 8 bytes. */
+static int spend(ccec_const_cp_t cp, struct ccrng_state *rng, const char *what)
+{
+	uint8_t r[8 * EC_MAX_N];
+	int e = 0;
+	for (; *what && !e; what++) e = rng->generate(rng, *what == 'q' ? 8 * ec_zq(cp)->n : 8, r);
+	return e;
+}
+static int generate(ccec_const_cp_t cp, struct ccrng_state *rng, ccec_full_ctx_t key, const char *after)
+{
+	BIGNUM *k = BN_new();
+	key->cp = cp;
+	int e = spend(cp, rng, "q");
+	if (!e) e = candidate(cp, rng, k);
+	if (!e) e = set_private(key, k);
+	if (!e) e = spend(cp, rng, after);
+	BN_clear_free(k);
+	return e;
+}
+int ccec_generate_key_fips(ccec_const_cp_t cp, struct ccrng_state *rng, ccec_full_ctx_t key) { return generate(cp, rng, key, "qbqqqb"); }
+int ccec_generate_key(ccec_const_cp_t cp, struct ccrng_state *rng, ccec_full_ctx_t key) { return ccec_generate_key_fips(cp, rng, key); }
+int ccecdh_generate_key(ccec_const_cp_t cp, struct ccrng_state *rng, ccec_full_ctx_t key) { return generate(cp, rng, key, "qbqb"); }
+/* the number alone, as words */
+int ccec_generate_scalar_fips_retry(ccec_const_cp_t cp, struct ccrng_state *rng, cc_unit *out)
+{
+	BIGNUM *k = BN_new();
+	int e = candidate(cp, rng, k);
+	if (!e) words_of(out, ec_zq(cp)->n, k);
+	BN_clear_free(k);
+	return e;
+}
+/* the older way: the words as they are, the order taken off once */
+int ccec_generate_key_legacy(ccec_const_cp_t cp, struct ccrng_state *rng, ccec_full_ctx_t key)
+{
+	const struct cczp *q = ec_zq(cp);
+	uint8_t r[8 * EC_MAX_N];
+	BIGNUM *k = BN_new(), *o = bn_of(q->ccn, q->n);
+	key->cp = cp;
+	int e = rng->generate(rng, 8 * cp->n, r);
+	if (!e) e = spend(cp, rng, "q");
 	if (!e) {
-		BN_add_word(k, 1);
+		BN_lebin2bn(r, (int)(8 * cp->n), k);
+		if (BN_num_bits(k) > (int)q->bitlen) BN_mask_bits(k, (int)q->bitlen);
+		if (BN_cmp(k, o) >= 0) BN_sub(k, k, o);
 		e = set_private(key, k);
 	}
 	cc_clear(sizeof r, r);
 	BN_clear_free(k);
-	BN_free(limit);
+	BN_free(o);
 	return e;
 }
-int ccec_generate_key(ccec_const_cp_t cp, struct ccrng_state *rng, ccec_full_ctx_t key) { return ccec_generate_key_fips(cp, rng, key); }
 
 /* a key whose y is the smaller root: the private key is negated when it is not */
 int ccec_compact_generate_key(ccec_const_cp_t cp, struct ccrng_state *rng, ccec_full_ctx_t key)
