@@ -14,9 +14,6 @@
 #ifdef PEAR_KERNEL
 /* one image holds no table of string functions for the kernel library */
 void __libkernel_platform_init(const void *f) { (void)f; }
-
-/* mach/error_codes.c needs IOKit's headers: mach_error_string has no texts */
-char _mach_errors[64 * 1024];
 #endif
 
 #ifdef PEAR_MALLOC

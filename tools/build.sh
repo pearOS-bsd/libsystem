@@ -70,7 +70,7 @@ done
 { sed -n '1,/^#include "strings.h"/p' $Y/wrappers/_libc_funcptr.c; echo '/*'; sed -n '/mach\/mach.h voucher_mach_msg API/,$p' $Y/wrappers/_libc_funcptr.c; } > $B/libc_voucher_funcptr.c
 # skywalk (os_packet, os_channel, os_nexus): xnu keeps the headers in subdirectories and installs them flat as <skywalk/...>
 mkdir -p $B/skyinc/skywalk; for d in $X/bsd/skywalk $X/bsd/skywalk/core $X/bsd/skywalk/packet $X/bsd/skywalk/channel $X/bsd/skywalk/nexus; do cp $d/*.h $B/skyinc/skywalk/ 2>/dev/null; done
-lib syscall "$YF -I$B/mig -I$B/skyinc" $G/sys/*.s $Y/mach/mach_traps.s $Y/wrappers/*.s $Y/custom/*.s $Y/wrappers/unix03/*.c $B/legacy_select.c $B/legacy_getaudit.c $Y/wrappers/libproc/libproc.c $Y/wrappers/libproc/proc_listpidspath.c $Y/wrappers/skywalk/*.c $Y/wrappers/skywalk/*.s $Y/os/log_data.c $Y/os/os_log_coprocessor.c $R/src/libsystem/kernel_uexc.s $R/src/libsystem/kernel_extra.c $B/libc_voucher_funcptr.c $Y/wrappers/spawn/posix_spawn.c $(ls $Y/wrappers/cancelable/*.c | grep -v -e "-base.c") $(ls $Y/mach/*.c $Y/wrappers/*.c $Y/custom/*.c $Y/os/alloc_once.c $G/mig/*User.c $B/mig/*.c | grep -v -e "/mig/host_privServer.c" -e "/mig/mach_hostServer.c" -e "/mig/netnameServer.c" -e "/gen/mig/excUser.c" -e "/gen/mig/host_privUser.c" -e "/gen/mig/mach_hostUser.c" -e "-base.c" -e _libc_funcptr -e _libc_weak_funcptr)
+lib syscall "$YF -I$B/mig -I$B/skyinc -idirafter $R/src/libsystem/iokit-shim -idirafter $X/iokit -idirafter $X/libkern" $G/sys/*.s $Y/mach/mach_traps.s $Y/wrappers/*.s $Y/custom/*.s $Y/wrappers/unix03/*.c $B/legacy_select.c $B/legacy_getaudit.c $Y/wrappers/libproc/libproc.c $Y/wrappers/libproc/proc_listpidspath.c $Y/wrappers/skywalk/*.c $Y/wrappers/skywalk/*.s $Y/os/log_data.c $Y/os/os_log_coprocessor.c $R/src/libsystem/kernel_uexc.s $R/src/libsystem/kernel_extra.c $B/libc_voucher_funcptr.c $Y/wrappers/spawn/posix_spawn.c $(ls $Y/wrappers/cancelable/*.c | grep -v -e "-base.c") $(ls $Y/mach/*.c $Y/wrappers/*.c $Y/custom/*.c $Y/os/alloc_once.c $G/mig/*User.c $B/mig/*.c | grep -v -e "/mig/host_privServer.c" -e "/mig/mach_hostServer.c" -e "/mig/netnameServer.c" -e "/gen/mig/excUser.c" -e "/gen/mig/host_privUser.c" -e "/gen/mig/mach_hostUser.c" -e "-base.c" -e _libc_funcptr -e _libc_weak_funcptr)
 
 # pthread.c carries its own memset/bzero/memcpy for a libpthread that is a dylib of its own; here libplatform's are in the same image
 # and mach_init() calls _pthread_set_self(NULL) before __pthread_init, which only the dyld variant of the function accepts
@@ -168,7 +168,11 @@ sed 's/#include "Fixup.h"/#include "Fixups.h"/' $W/dyld/libdyld/utils.cpp > $B/l
 # callers (dyld's own, for a boot argument that turns the framework off) is used
 sed 's|void\* handle = dlopen("/System/Library/PrivateFrameworks/Dyld.framework/Dyld", RTLD_LOCAL);|&\n        if (!handle) return;|' $W/dyld/libdyld_introspection/dyld_introspection.cpp > $B/libdyld/dyld_introspection.cpp
 grep -q "if (!handle) return;" $B/libdyld/dyld_introspection.cpp || { echo "libdyld: dyld_introspection.cpp not patched"; exit 1; }
-for f in $R/src/libsystem/dyld_extra.cpp $W/dyld/libdyld/libdyldGlue.cpp $W/dyld/libdyld/LibSystemHelpers.cpp $W/dyld/libdyld/ThreadLocalVariables.cpp $W/dyld/libdyld/dyld_process_info.cpp $W/dyld/libdyld/dyld_process_info_notify.cpp $B/libdyld/utils.cpp $B/libdyld/dyld_introspection.cpp; do
+# Apple's libdyld answers _dyld_process_info_create() about the caller itself (through Dyld.framework, which we do not have); the open code
+# gives up on a task that is not suspended and not a corpse, and the caller cannot be either
+sed 's/if (ti.suspend_count == 0) {/if (ti.suspend_count == 0 \&\& task != mach_task_self()) {/' $W/dyld/libdyld/dyld_process_info.cpp > $B/libdyld/dyld_process_info.cpp
+grep -q "task != mach_task_self()" $B/libdyld/dyld_process_info.cpp || { echo "libdyld: dyld_process_info.cpp not patched"; exit 1; }
+for f in $R/src/libsystem/dyld_extra.cpp $W/dyld/libdyld/libdyldGlue.cpp $W/dyld/libdyld/LibSystemHelpers.cpp $W/dyld/libdyld/ThreadLocalVariables.cpp $B/libdyld/dyld_process_info.cpp $W/dyld/libdyld/dyld_process_info_notify.cpp $B/libdyld/utils.cpp $B/libdyld/dyld_introspection.cpp; do
 	$CXX $XFL -c $f -o $B/libdyld/$(basename $f .cpp).o 2>$B/libdyld/$(basename $f).err && rm $B/libdyld/$(basename $f).err || { echo "== $f"; grep -m5 error: $B/libdyld/$(basename $f).err; }
 done
 $CC $CFL -c $R/src/libsystem/dyld_version.c -o $B/libdyld/dyld_version.o || exit 1
@@ -179,7 +183,12 @@ cat > $B/dsup/cc.sh <<CC2
 o=$B/dsup/\$(basename \$1 .cpp).o
 $CXX $XFL -c \$1 -o \$o 2>\$o.err && rm \$o.err
 CC2
-ls $W/dyld/lsl/*.cpp $W/dyld/mach_o/*.cpp $W/dyld/common/*.cpp | xargs -n 1 -P $(sysctl -n hw.ncpu) sh $B/dsup/cc.sh
+# the archive of the atlas: the published common/AAREncoder.cpp is emptied, dyld's repository has ours (it also unwraps: Apple's ProcessAtlas asks the
+# closed Dyld.framework for unwrapCompactInfo)
+sed -e 's|void\* dyldFrameworkHandle = dlopen("/System/Library/PrivateFrameworks/Dyld.framework/Dyld", RTLD_NOW);||' \
+	-e 's|(__typeof__(unwrapCompactInfo)\*)dlsym(dyldFrameworkHandle, "unwrapCompactInfo");|\&unwrapCompactInfo;|' $W/dyld/common/ProcessAtlas.cpp > $B/dsup/ProcessAtlas.cpp
+grep -q "unwrapCompactInfoPtr = &unwrapCompactInfo;" $B/dsup/ProcessAtlas.cpp || { echo "libdyld: ProcessAtlas.cpp not patched"; exit 1; }
+{ ls $W/dyld/lsl/*.cpp $W/dyld/mach_o/*.cpp $W/dyld/common/*.cpp | grep -v -e /common/AAREncoder.cpp -e /common/ProcessAtlas.cpp; echo $B/dsup/ProcessAtlas.cpp; echo $D/src/AAREncoder.cpp; } | xargs -n 1 -P $(sysctl -n hw.ncpu) sh $B/dsup/cc.sh
 $AR rcs $B/libdsup.a $B/dsup/*.o
 # the objects of each library of the split layout; where Apple's build takes only one of two files with the same symbols, so here
 S=$B/split; mkdir -p $S/libSystem.B
