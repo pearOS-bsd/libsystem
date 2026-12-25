@@ -7,7 +7,7 @@ sh "$R/src/commoncrypto/openssl.sh" "$W" || exit 1
 export OPENSSL="$W/openssl"
 sh "$R/src/corecrypto/build.sh" "$W/obj" clang -O2 -w -fPIC || exit 1
 rc=0
-for t in corecrypto_test corecrypto_pk_test corecrypto_z_test corecrypto_m_test corecrypto_q_test corecrypto_r_test; do
+for t in corecrypto_test corecrypto_pk_test corecrypto_z_test corecrypto_m_test corecrypto_q_test corecrypto_r_test corecrypto_d_test; do
 	clang $F -o "$W/apple" "$R/test/$t.c" -Wl,-undefined,dynamic_lookup || exit 1
 	clang $F -o "$W/ours" "$R/test/$t.c" "$W"/obj/*.o "$OPENSSL/libcrypto.a" || exit 1
 	# nothing of corecrypto may come from the system into "ours"
