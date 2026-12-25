@@ -12,6 +12,7 @@
 #include <fnmatch.h>
 #include <glob.h>
 #include <libkern/OSAtomic.h>
+#include <notify.h>
 #include <os/lock.h>
 #include <pthread.h>
 #include <regex.h>
@@ -306,6 +307,30 @@ xpc(void)
 	xpc_release(d);
 }
 
+/* needs notifyd: under darwinator start it with launchd of d, else these calls answer errors */
+static void
+notifications(void)
+{
+	int t = 0, t2 = 0, v = -1, w = -1, x = -1;
+	uint64_t state = 0;
+	dispatch_semaphore_t s = dispatch_semaphore_create(0);
+
+	uint32_t a = notify_register_check("org.pearos.base_test", &t);
+	notify_check(t, &v);
+	notify_check(t, &w);
+	uint32_t b = notify_post("org.pearos.base_test");
+	for (int i = 0; i < 100 && (notify_check(t, &x), x != 1); i++)
+		usleep(10000);
+	printf("notify %u %d %d %u %d\n", a, v, w, b, x);
+	uint32_t c = notify_set_state(t, 42), d = notify_get_state(t, &state);
+	printf("notify state %u %u %llu\n", c, d, state);
+	uint32_t e = notify_register_dispatch("org.pearos.base_test", &t2, dispatch_get_global_queue(0, 0), ^(int token) { dispatch_semaphore_signal(s); });
+	notify_post("org.pearos.base_test");
+	printf("notify dispatch %u %d\n", e, dispatch_semaphore_wait(s, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)) == 0);
+	uint32_t f = notify_cancel(t), g = notify_cancel(t2), h = notify_cancel(t);
+	printf("notify cancel %u %u %u\n", f, g, h);
+}
+
 int
 main(void)
 {
@@ -317,6 +342,7 @@ main(void)
 	rmf();
 	printf("unwind %d\n", depth(20) - depth(10));
 	xpc();
+	notifications();
 	printf("done\n");
 	return 0;
 }
