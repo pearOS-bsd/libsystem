@@ -34,6 +34,7 @@ The system C library layer (what `/usr/lib/libSystem.B.dylib` is made of): `libs
 | libcache | 34 | 34 | `src/closed/cache`: least recently used eviction (Apple's is adaptive) |
 | libkeymgr | 11 | 11 | `src/closed/keymgr` |
 | libsystem_eligibility | 18 | 18 | `src/closed/eligibility`: answers read from eligibilityd's plists, changes sent to `com.apple.eligibilityd` (no daemon of ours yet) |
+| libsystem_darwindirectory | 3 | 3 | `src/closed/darwindirectory`: the reader of the Darwin Directory record stores (`recordStore.data`); nothing of ours writes a store yet |
 | libsystem_trial | 6 | 6 | `src/closed/trial` |
 | libsystem_containermanager | 423 | 349 | `src/closed/containermanager`: the client of containermanagerd (errors, XPC commands, objects, queries with the binary reply set `CSet`, references, notifications, clients, sandbox extensions). Missing: `container_traverse_*`, `container_paths_*`, `container_perfect_hash_*`, log replication and the test seams (used by containermanagerd itself) |
 | libsysmon (`/usr/lib`, not `system`) | 36 | 24 | `src/closed/sysmon` (`tools/sysmon.sh`, run by `tools/full.sh`): the request calls and the table/row calls of `pgrep` and `pkill`; no difference tables. The daemon is in d (`darwin/sysmond`); with Apple's sysmond on macOS 26.7.2 the `pgrep` linked to ours lists the same processes |

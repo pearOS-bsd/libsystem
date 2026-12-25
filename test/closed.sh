@@ -4,7 +4,7 @@
 # with ours and compares the output.      sh test/closed.sh OUT [NAME...]
 R=$(cd "$(dirname "$0")/.." && pwd); mkdir -p "$1"; OUT=$(cd "$1" && pwd); shift
 CC=${CC:-cc}; A="-arch x86_64"
-NAMES=${*:-featureflags secinit sanitizers coreservices quarantine sandbox keymgr trial cache containermanager eligibility}
+NAMES=${*:-featureflags secinit sanitizers coreservices quarantine sandbox keymgr trial cache containermanager eligibility darwindirectory}
 $CC $A -w -fblocks -o $OUT/closed_test $R/test/closed_test.c || exit 1
 # containermanagerd answers only programs with a code signing identifier
 codesign -s - -f -i org.pearos.closed-test $OUT/closed_test 2>/dev/null

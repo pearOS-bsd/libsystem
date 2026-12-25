@@ -744,6 +744,70 @@ containermanager(void)
 	}
 }
 
+/* libsystem_darwindirectory: reads the Mac's own record store; it changes nothing */
+static void
+darwindirectory(void)
+{
+	struct rec { uint8_t type; uint32_t id; const char *name; unsigned char uuid[16]; uint8_t is_mutable; uint16_t generation;
+	    union { struct { uint32_t gid; const char *full, *home, *shell; } user; const char **members; } u; };
+	struct filter { int type; union { uint32_t id; const char *name; unsigned char uuid[16]; } v __attribute__((aligned(8))); };
+	typedef void (^block_t)(const struct rec *, bool *);
+	bool (*apply)(int, block_t) = sym("DarwinDirectoryRecordStoreApply");
+	bool (*apply_filter)(int, const struct filter *, block_t) = sym("DarwinDirectoryRecordStoreApplyWithFilter");
+	uint16_t (*generation)(void) = sym("DarwinDirectoryGetGeneration");
+
+	printf("generation %u\n", generation());
+	__block int n = 0;
+	block_t show = ^(const struct rec *r, bool *stop) {
+		(void)stop;
+		n++;
+		printf("%u %u %s %u %u ", r->type, r->id, r->name, r->is_mutable, r->generation);
+		for (int i = 0; i < 16; i++) printf("%02x", r->uuid[i]);
+		if (r->type == 0)
+			printf(" %u|%s|%s|%s\n", r->u.user.gid, r->u.user.full, r->u.user.home, r->u.user.shell);
+		else {
+			for (const char **m = r->u.members; *m; m++) printf(" %s", *m);
+			printf("\n");
+		}
+	};
+	for (int type = 0; type < 2; type++) {
+		n = 0;
+		apply(type, show);
+		printf("%d records\n", n);
+		__block int seen = 0;
+		apply(type, ^(const struct rec *r, bool *stop) { printf("first %s\n", r->name); *stop = ++seen == 3; });
+		__block struct filter f = { 1, { 0 } };
+		for (const char *const *name = (const char *const []){ "root", "daemon", "nobody", "wheel", "admin", "_www",
+		    "no such name", "roo", "rootx", "", NULL }; *name; name++) {
+			f.type = 1;
+			f.v.name = *name;
+			printf("name %s:\n", *name);
+			apply_filter(type, &f, show);
+		}
+		for (const uint32_t *id = (const uint32_t []){ 0, 1, 70, 80, 4294967294u, 4294967295u, 123456 }, *e = id + 7;
+		    id < e; id++) {
+			memset(&f, 0, sizeof(f));
+			f.v.id = *id;
+			printf("id %u:\n", *id);
+			apply_filter(type, &f, show);
+		}
+		/* every record again by its UUID; then a UUID nothing has */
+		__block int found = 0, total = 0;
+		__block unsigned char (*uuids)[16] = calloc(1024, 16);
+		apply(type, ^(const struct rec *r, bool *stop) { (void)stop; if (total < 1024) memcpy(uuids[total++], r->uuid, 16); });
+		for (int i = 0; i < total; i++) {
+			f.type = 2;
+			memcpy(f.v.uuid, uuids[i], 16);
+			apply_filter(type, &f, ^(const struct rec *r, bool *stop) { (void)stop; found += !memcmp(r->uuid, uuids[i], 16); });
+		}
+		printf("by uuid %d of %d\n", found, total);
+		memset(f.v.uuid, 0x5a, 16);
+		apply_filter(type, &f, show);
+		free(uuids);
+	}
+	printf("generation %u\n", generation());
+}
+
 int
 main(int argc, char **argv)
 {
@@ -751,7 +815,8 @@ main(int argc, char **argv)
 		const char *name;
 		void (*run)(void);
 	} tests[] = { { "featureflags", featureflags }, { "secinit", secinit }, { "sanitizers", sanitizers },
-	    { "coreservices", coreservices }, { "quarantine", quarantine }, { "sandbox", sandbox }, { "keymgr", keymgr }, { "trial", trial }, { "cache", cache }, { "containermanager", containermanager }, { "eligibility", eligibility }, };
+	    { "coreservices", coreservices }, { "quarantine", quarantine }, { "sandbox", sandbox }, { "keymgr", keymgr }, { "trial", trial }, { "cache", cache }, { "containermanager", containermanager }, { "eligibility", eligibility },
+	    { "darwindirectory", darwindirectory }, };
 
 	if (argc < 3 || (lib = dlopen(argv[2], RTLD_NOW | RTLD_LOCAL | RTLD_FIRST)) == NULL) {
 		printf("usage: %s NAME LIBRARY (%s)\n", argv[0], argc < 3 ? "" : dlerror());
