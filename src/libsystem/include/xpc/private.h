@@ -13,6 +13,7 @@
 
 typedef struct _xpc_pipe_s *xpc_pipe_t;
 #define XPC_PIPE_PRIVILEGED 0x2
+#define XPC_PIPE_USE_SYNC_IPC_OVERRIDE 0x4	/* 6 with PRIVILEGED: the flags Apple's libsystem_asl passes (26.7.2) */
 #define XPC_PIPE_PROPAGATE_QOS 0x8
 
 xpc_pipe_t xpc_pipe_create(const char *name, uint64_t flags);
