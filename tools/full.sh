@@ -30,6 +30,7 @@ extra=$(cd $S && ls *.dylib | sed 's/\.dylib$//' | grep -v -x -E 'libsystem_(ker
 sh $R/tools/umbrella.sh $D $W $OUT "$extra" || exit 1
 # the libraries of /usr/lib that are not part of libSystem
 sh $R/tools/sysmon.sh $D $W $OUT || exit 1
+sh $R/tools/libsandbox.sh $OUT $W || exit 1
 # closure: every strong import of the root is exported by something in it
 find $OUT/usr/lib -name '*.dylib' -type f -exec $NM -gU -j {} + 2>/dev/null | grep -v ':$' | sort -u > $T/exports.txt
 : > $S/imports-missing.txt
