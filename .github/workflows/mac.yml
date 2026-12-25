@@ -157,11 +157,8 @@ jobs:
           name: simd-probe
           path: ${{ runner.temp }}/out/*.txt
   libsystem_trace:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-15-intel, macos-26-intel]
-    runs-on: ${{ matrix.os }}
+    # macOS 26 only: written from that release's library; macOS 15 has no _os_trace_zalloc_typed or RTLogRingBuffer*, and its activity ids differ
+    runs-on: macos-26-intel
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
