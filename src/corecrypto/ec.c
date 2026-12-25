@@ -1,0 +1,359 @@
+/* SPDX-License-Identifier: BSD-2-Clause */
+/* EC keys: import, export, generation, ECDSA and ECDH, with OpenSSL's libcrypto underneath. */
+#define OPENSSL_SUPPRESS_DEPRECATED
+#include <openssl/bn.h>
+#include <openssl/ec.h>
+#include <openssl/ecdsa.h>
+#include <openssl/obj_mac.h>
+#include "ec.h"
+
+static int nid_of(ccec_const_cp_t cp)
+{
+	switch (cp->bitlen) {
+	case 192: return NID_X9_62_prime192v1;
+	case 224: return NID_secp224r1;
+	case 256: return NID_X9_62_prime256v1;
+	case 384: return NID_secp384r1;
+	default: return NID_secp521r1;
+	}
+}
+static EC_GROUP *group_of(ccec_const_cp_t cp) { return EC_GROUP_new_by_curve_name(nid_of(cp)); }
+
+static BIGNUM *bn_of(const cc_unit *s, cc_size n) { return BN_lebin2bn((const unsigned char *)s, (int)(8 * n), NULL); }
+static void words_of(cc_unit *r, cc_size n, const BIGNUM *v) { BN_bn2lebinpad(v, (unsigned char *)r, (int)(8 * n)); }
+
+/* the public part of a key, affine with z = 1 */
+static int set_point(ccec_pub_ctx_t key, const EC_GROUP *g, const EC_POINT *pt, BN_CTX *c)
+{
+	BIGNUM *x = BN_new(), *y = BN_new();
+	cc_size n = key->cp->n;
+	int ok = EC_POINT_get_affine_coordinates(g, pt, x, y, c);
+	if (ok) {
+		words_of(ec_x(key), n, x);
+		words_of(ec_y(key), n, y);
+		memset(ec_z(key), 0, 8 * n);
+		ec_z(key)[0] = 1;
+	}
+	BN_free(x);
+	BN_free(y);
+	return ok ? 0 : CCERR_PARAMETER;
+}
+
+static EC_POINT *point_of(const EC_GROUP *g, ccec_pub_ctx_t key, BN_CTX *c)
+{
+	EC_POINT *pt = EC_POINT_new(g);
+	BIGNUM *x = bn_of(ec_x(key), key->cp->n), *y = bn_of(ec_y(key), key->cp->n);
+	if (!EC_POINT_set_affine_coordinates(g, pt, x, y, c)) { EC_POINT_free(pt); pt = NULL; }
+	BN_free(x);
+	BN_free(y);
+	return pt;
+}
+
+/* an X9.62 encoded point: 04 x y, 02|03 x, or 06|07 x y */
+static int import_point(ccec_const_cp_t cp, size_t len, const uint8_t *in, ccec_pub_ctx_t key)
+{
+	EC_GROUP *g = group_of(cp);
+	BN_CTX *c = BN_CTX_new();
+	EC_POINT *pt = EC_POINT_new(g);
+	int e = CCERR_PARAMETER;
+	key->cp = cp;
+	if (len > 1 && EC_POINT_oct2point(g, pt, in, len, c) && !EC_POINT_is_at_infinity(g, pt)) e = set_point(key, g, pt, c);
+	EC_POINT_free(pt);
+	BN_CTX_free(c);
+	EC_GROUP_free(g);
+	return e;
+}
+
+/* k (1 <= k < order) and k times the base point */
+static int set_private(ccec_full_ctx_t key, const BIGNUM *k)
+{
+	EC_GROUP *g = group_of(key->cp);
+	BN_CTX *c = BN_CTX_new();
+	EC_POINT *pt = EC_POINT_new(g);
+	int e = CCERR_PARAMETER;
+	if (!BN_is_zero(k) && BN_cmp(k, EC_GROUP_get0_order(g)) < 0 && EC_POINT_mul(g, pt, k, NULL, NULL, c)) {
+		words_of(ec_k(key), key->cp->n, k);
+		e = set_point(key, g, pt, c);
+	}
+	EC_POINT_free(pt);
+	BN_CTX_free(c);
+	EC_GROUP_free(g);
+	return e;
+}
+
+static size_t bits_of_bytes(size_t b) { return b == 24 ? 192 : b == 28 ? 224 : b == 32 ? 256 : b == 48 ? 384 : b == 66 ? 521 : 0; }
+size_t ccec_x963_import_pub_size(size_t len) { return len & 1 ? bits_of_bytes((len - 1) / 2) : 0; }
+size_t ccec_x963_import_priv_size(size_t len) { return len && (len - 1) % 3 == 0 ? bits_of_bytes((len - 1) / 3) : 0; }
+size_t ccec_compact_import_pub_size(size_t len) { return bits_of_bytes(len); }
+size_t ccec_compact_import_priv_size(size_t len) { return len % 2 == 0 ? bits_of_bytes(len / 2) : 0; }
+
+int ccec_import_pub(ccec_const_cp_t cp, size_t len, const uint8_t *in, ccec_pub_ctx_t key)
+{
+	size_t b = ec_bytes(cp);
+	key->cp = cp;
+	if (len == b + 1 && (in[0] == 2 || in[0] == 3)) return import_point(cp, len, in, key);
+	if (len != 2 * b + 1) return CCERR_PARAMETER;
+	if (in[0] == 2 || in[0] == 3) return -161;
+	if ((in[0] == 6 || in[0] == 7) && (in[0] & 1) != (in[2 * b] & 1)) return -171;
+	if (in[0] != 4 && in[0] != 6 && in[0] != 7) return CCERR_PARAMETER;
+	return import_point(cp, len, in, key);
+}
+int ccec_x963_import_pub(ccec_const_cp_t cp, size_t len, const uint8_t *in, ccec_pub_ctx_t key) { return ccec_import_pub(cp, len, in, key); }
+
+int ccec_x963_import_priv(ccec_const_cp_t cp, size_t len, const uint8_t *in, ccec_full_ctx_t key)
+{
+	size_t b = ec_bytes(cp);
+	if (len != 3 * b + 1) return CCERR_PARAMETER;
+	int e = ccec_import_pub(cp, 2 * b + 1, in, key);
+	if (!e) e = ccn_read_uint(cp->n, ec_k(key), b, in + 2 * b + 1);
+	return e;
+}
+
+int ccec_export_pub(ccec_pub_ctx_t key, void *out)
+{
+	size_t b = ec_bytes(key->cp);
+	uint8_t *o = out;
+	o[0] = 4;
+	ccn_write_uint_padded(key->cp->n, ec_x(key), b, o + 1);
+	ccn_write_uint_padded(key->cp->n, ec_y(key), b, o + 1 + b);
+	return 0;
+}
+
+int ccec_x963_export(int full, void *out, ccec_full_ctx_t key)
+{
+	size_t b = ec_bytes(key->cp);
+	ccec_export_pub(key, out);
+	if (full) ccn_write_uint_padded(key->cp->n, ec_k(key), b, (uint8_t *)out + 1 + 2 * b);
+	return 0;
+}
+
+int ccec_compact_export(int full, void *out, ccec_full_ctx_t key)
+{
+	size_t b = ec_bytes(key->cp);
+	ccn_write_uint_padded(key->cp->n, ec_x(key), b, out);
+	if (full) ccn_write_uint_padded(key->cp->n, ec_k(key), b, (uint8_t *)out + b);
+	return 0;
+}
+
+/* the compact form keeps only x; y is the smaller of the two roots */
+static int smaller_y(ccec_pub_ctx_t key)
+{
+	cc_size n = key->cp->n;
+	BIGNUM *p = bn_of(cczp_prime_words(key->cp), n), *y = bn_of(ec_y(key), n), *m = BN_new();
+	int flip;
+	BN_sub(m, p, y);
+	flip = BN_cmp(m, y) < 0;
+	if (flip) words_of(ec_y(key), n, m);
+	BN_free(p);
+	BN_free(y);
+	BN_free(m);
+	return flip;
+}
+
+int ccec_compact_import_pub(ccec_const_cp_t cp, size_t len, const uint8_t *in, ccec_pub_ctx_t key)
+{
+	uint8_t oct[1 + EC_MAX_BYTES];
+	key->cp = cp;
+	if (len != ec_bytes(cp)) return CCERR_PARAMETER;
+	oct[0] = 2;
+	memcpy(oct + 1, in, len);
+	int e = import_point(cp, len + 1, oct, key);
+	if (!e) smaller_y(key);
+	return e;
+}
+
+int ccec_compact_import_priv(ccec_const_cp_t cp, size_t len, const uint8_t *in, ccec_full_ctx_t key)
+{
+	size_t b = ec_bytes(cp);
+	if (len != 2 * b) return CCERR_PARAMETER;
+	BIGNUM *k = BN_bin2bn(in + b, (int)b, NULL);
+	key->cp = cp;
+	int e = set_private(key, k);
+	BN_clear_free(k);
+	if (!e) {
+		uint8_t x[EC_MAX_BYTES];
+		ccn_write_uint_padded(cp->n, ec_x(key), b, x);
+		if (memcmp(x, in, b)) e = CCERR_PARAMETER;
+		else smaller_y(key);
+	}
+	return e;
+}
+
+size_t ccec_compressed_x962_export_pub_size(ccec_const_cp_t cp) { return ec_bytes(cp) + 1; }
+
+int ccec_compressed_x962_export_pub(ccec_pub_ctx_t key, uint8_t *out)
+{
+	out[0] = 2 | (ec_y(key)[0] & 1);
+	ccn_write_uint_padded(key->cp->n, ec_x(key), ec_bytes(key->cp), out + 1);
+	return 0;
+}
+
+int ccec_compressed_x962_import_pub(ccec_const_cp_t cp, size_t len, const uint8_t *in, ccec_pub_ctx_t key)
+{
+	key->cp = cp;
+	if (len != ec_bytes(cp) + 1 || (in[0] != 2 && in[0] != 3)) return CCERR_PARAMETER;
+	return import_point(cp, len, in, key);
+}
+
+int ccec_make_pub(size_t bits, size_t xlen, const uint8_t *x, size_t ylen, const uint8_t *y, ccec_pub_ctx_t key)
+{
+	ccec_const_cp_t cp = ccec_get_cp(bits);
+	uint8_t oct[1 + 2 * EC_MAX_BYTES] = { 4 };
+	if (!cp || xlen > ec_bytes(cp) || ylen > ec_bytes(cp)) return CCERR_PARAMETER;
+	size_t b = ec_bytes(cp);
+	memcpy(oct + 1 + b - xlen, x, xlen);
+	memcpy(oct + 1 + 2 * b - ylen, y, ylen);
+	return import_point(cp, 1 + 2 * b, oct, key);
+}
+
+int ccec_make_priv(size_t bits, size_t xlen, const uint8_t *x, size_t ylen, const uint8_t *y, size_t klen, const uint8_t *k, ccec_full_ctx_t key)
+{
+	int e = ccec_make_pub(bits, xlen, x, ylen, y, key);
+	return e ? e : ccn_read_uint(key->cp->n, ec_k(key), klen, k);
+}
+
+/* FIPS 186-4 B.4.2, testing candidates: as many random bytes as the order has, again while the value is not below order - 1; k is one more */
+int ccec_generate_key_fips(ccec_const_cp_t cp, struct ccrng_state *rng, ccec_full_ctx_t key)
+{
+	const struct cczp *q = ec_zq(cp);
+	size_t b = (q->bitlen + 7) / 8;
+	uint8_t r[EC_MAX_BYTES];
+	BIGNUM *limit = bn_of(q->ccn, q->n), *k = BN_new();
+	int e = 0;
+	BN_sub_word(limit, 1);
+	key->cp = cp;
+	e = rng->generate(rng, b, r);	/* macOS draws once before the candidates (its blinding): a repeating generator gives the same keys */
+	while (!e) {
+		if ((e = rng->generate(rng, b, r))) break;
+		r[b - 1] &= 0xff >> (8 * b - q->bitlen);
+		BN_lebin2bn(r, (int)b, k);	/* the bytes are the number's words as they lie, as macOS takes them */
+		if (BN_cmp(k, limit) < 0) break;
+	}
+	if (!e) {
+		BN_add_word(k, 1);
+		e = set_private(key, k);
+	}
+	cc_clear(sizeof r, r);
+	BN_clear_free(k);
+	BN_free(limit);
+	return e;
+}
+int ccec_generate_key(ccec_const_cp_t cp, struct ccrng_state *rng, ccec_full_ctx_t key) { return ccec_generate_key_fips(cp, rng, key); }
+
+/* a key whose y is the smaller root: the private key is negated when it is not */
+int ccec_compact_generate_key(ccec_const_cp_t cp, struct ccrng_state *rng, ccec_full_ctx_t key)
+{
+	int e = ccec_generate_key_fips(cp, rng, key);
+	if (!e && smaller_y(key)) {
+		const struct cczp *q = ec_zq(cp);
+		BIGNUM *o = bn_of(q->ccn, q->n), *k = bn_of(ec_k(key), cp->n);
+		BN_sub(k, o, k);
+		words_of(ec_k(key), cp->n, k);
+		BN_free(o);
+		BN_clear_free(k);
+	}
+	return e;
+}
+
+static EC_KEY *eckey_of(ccec_pub_ctx_t key, int private)
+{
+	EC_GROUP *g = group_of(key->cp);
+	BN_CTX *c = BN_CTX_new();
+	EC_KEY *k = EC_KEY_new();
+	EC_POINT *pt = point_of(g, key, c);
+	int ok = pt && EC_KEY_set_group(k, g) && EC_KEY_set_public_key(k, pt);
+	if (ok && private) {
+		BIGNUM *d = bn_of(ec_k(key), key->cp->n);
+		ok = EC_KEY_set_private_key(k, d);
+		BN_clear_free(d);
+	}
+	EC_POINT_free(pt);
+	BN_CTX_free(c);
+	EC_GROUP_free(g);
+	if (ok) return k;
+	EC_KEY_free(k);
+	return NULL;
+}
+
+int ccec_sign(ccec_full_ctx_t key, size_t dlen, const uint8_t *digest, size_t *siglen, uint8_t *sig, struct ccrng_state *rng)
+{
+	EC_KEY *k = eckey_of(key, 1);
+	unsigned char *der = NULL;
+	ECDSA_SIG *s = k ? ECDSA_do_sign(digest, (int)dlen, k) : NULL;
+	int n = s ? i2d_ECDSA_SIG(s, &der) : 0, e = CCERR_INTERNAL;
+	(void)rng;
+	if (n > 0) {
+		if ((size_t)n <= *siglen) {
+			memcpy(sig, der, n);
+			*siglen = n;
+			e = 0;
+		} else
+			e = -163;
+	}
+	OPENSSL_free(der);
+	ECDSA_SIG_free(s);
+	EC_KEY_free(k);
+	return e;
+}
+
+int ccec_verify(ccec_pub_ctx_t key, size_t dlen, const uint8_t *digest, size_t siglen, const uint8_t *sig, bool *valid)
+{
+	const unsigned char *p = sig;
+	ECDSA_SIG *s = d2i_ECDSA_SIG(NULL, &p, (long)siglen);
+	EC_KEY *k = eckey_of(key, 0);
+	unsigned char *der = NULL;
+	int e = CCERR_PARAMETER;
+	*valid = false;
+	/* strict DER only: the signature must be what encoding it again gives */
+	if (s && k && p == sig + siglen && i2d_ECDSA_SIG(s, &der) == (int)siglen && !memcmp(der, sig, siglen)) {
+		*valid = ECDSA_do_verify(digest, (int)dlen, s, k) == 1;
+		e = 0;
+	}
+	OPENSSL_free(der);
+	ECDSA_SIG_free(s);
+	EC_KEY_free(k);
+	return e;
+}
+
+int ccec_verify_composite(ccec_pub_ctx_t key, size_t dlen, const uint8_t *digest, const uint8_t *r, const uint8_t *s, bool *valid)
+{
+	int b = (int)((ec_zq(key->cp)->bitlen + 7) / 8);
+	ECDSA_SIG *sg = ECDSA_SIG_new();
+	EC_KEY *k = eckey_of(key, 0);
+	int e = CCERR_PARAMETER;
+	*valid = false;
+	if (k && sg && ECDSA_SIG_set0(sg, BN_bin2bn(r, b, NULL), BN_bin2bn(s, b, NULL))) {
+		*valid = ECDSA_do_verify(digest, (int)dlen, sg, k) == 1;
+		e = 0;
+	}
+	ECDSA_SIG_free(sg);
+	EC_KEY_free(k);
+	return e;
+}
+
+/* the x coordinate of private times public */
+int ccecdh_compute_shared_secret(ccec_full_ctx_t priv, ccec_pub_ctx_t pub, size_t *len, uint8_t *out, struct ccrng_state *rng)
+{
+	(void)rng;
+	if (priv->cp->bitlen != pub->cp->bitlen) return CCERR_PARAMETER;
+	size_t b = ec_bytes(priv->cp);
+	if (*len < b) return -1;
+	EC_GROUP *g = group_of(priv->cp);
+	BN_CTX *c = BN_CTX_new();
+	EC_POINT *pt = point_of(g, pub, c), *r = EC_POINT_new(g);
+	BIGNUM *d = bn_of(ec_k(priv), priv->cp->n), *x = BN_new();
+	int e = CCERR_PARAMETER;
+	if (pt && EC_POINT_mul(g, r, NULL, pt, d, c) && EC_POINT_get_affine_coordinates(g, r, x, NULL, c)) {
+		BN_bn2binpad(x, out, (int)b);
+		*len = b;
+		e = 0;
+	}
+	BN_clear_free(d);
+	BN_clear_free(x);
+	EC_POINT_free(pt);
+	EC_POINT_free(r);
+	BN_CTX_free(c);
+	EC_GROUP_free(g);
+	return e;
+}
+int ccec_compute_key(ccec_full_ctx_t priv, ccec_pub_ctx_t pub, size_t *len, uint8_t *out) { return ccecdh_compute_shared_secret(priv, pub, len, out, NULL); }
