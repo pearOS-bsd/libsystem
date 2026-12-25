@@ -20,6 +20,7 @@ static struct ccrng_state det = { det_generate };
 static uint8_t in[4096], out[8192], back[4096];
 
 #include "corecrypto_pk_sym.h"
+#include "corecrypto_pk_curves.h"
 
 int main(void)
 {
@@ -29,9 +30,7 @@ int main(void)
 	siv();
 	scrypt();
 	hmacmd2();
-#ifdef PK_CURVES
 	curves();
-#endif
 	printf("end\n");
 	return 0;
 }
