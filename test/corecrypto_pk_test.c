@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include "pear_cc_pk.h"
+#include "dh.h"
 
 static void hex(const char *tag, int rc, const void *p, size_t n)
 {
@@ -24,6 +25,7 @@ static uint8_t in[4096], out[8192], back[4096];
 #include "corecrypto_pk_ec.h"
 #include "corecrypto_pk_rsa.h"
 #include "corecrypto_pk_misc.h"
+#include "corecrypto_pk_dh.h"
 
 int main(void)
 {
@@ -38,6 +40,7 @@ int main(void)
 	rsa();
 	lr();
 	ec_more();
+	dh();
 	printf("end\n");
 	return 0;
 }
