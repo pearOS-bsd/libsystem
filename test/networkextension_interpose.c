@@ -6,6 +6,8 @@
 #include <Block.h>
 #include <dispatch/dispatch.h>
 #include <xpc/xpc.h>
+#include <sys/sysctl.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -121,7 +123,7 @@ send_only(xpc_connection_t c, xpc_object_t m)
 	answer(c, m, "send");
 }
 
-/* nehelper's UUID cache is read from the file the test names */
+/* files the libraries read, taken from where the test puts them */
 static int
 open_other(const char *path, int flags, ...)
 {
@@ -129,11 +131,65 @@ open_other(const char *path, int flags, ...)
 	va_start(ap, flags);
 	int mode = va_arg(ap, int);
 	va_end(ap);
-	const char *other = getenv("NE_TEST_UUIDCACHE");
-	if (other != NULL && strcmp(path, "/Library/Preferences/com.apple.networkextension.uuidcache.plist") == 0)
-		path = other;
+	static const struct { const char *path, *variable; } others[] = {
+	    { "/Library/Preferences/com.apple.networkextension.uuidcache.plist", "NE_TEST_UUIDCACHE" },
+	    { "/Library/Preferences/com.apple.networkextension.necp.plist", "NE_TEST_NECP" },
+	    { "/Library/Preferences/com.apple.alf.plist", "NE_TEST_ALF" },
+	    { "/var/mobile/Library/terminus/com.apple.necp_drop_dest.plist", "NE_TEST_TERMINUS" },
+	    { "/var/tmp/com.apple.neutil.necp_drop_dest.plist", "NE_TEST_NEUTIL" },
+	};
+	for (size_t i = 0; i < sizeof(others) / sizeof(others[0]); i++)
+		if (strcmp(path, others[i].path) == 0 && getenv(others[i].variable) != NULL)
+			path = getenv(others[i].variable);
 	return open(path, flags, mode);
 }
+
+/* net.necp.* is the kernel's: the test gives what is read and sees what is written */
+static unsigned char necp_table[0x144];
+static int necp_fail;
+
+__attribute__((visibility("default"))) void
+ne_test_necp(const void *table, int fail)
+{
+	memcpy(necp_table, table, sizeof(necp_table));
+	necp_fail = fail;
+}
+
+static int
+sysctl_other(const char *name, void *old, size_t *oldlen, void *new, size_t newlen)
+{
+	if (strncmp(name, "net.necp.", 9) != 0)
+		return sysctlbyname(name, old, oldlen, new, newlen);
+	if (new != NULL) {
+		printf("  set %s %zu ", name, newlen);
+		unsigned char seen[sizeof(necp_table)];
+		memcpy(seen, new, newlen <= sizeof(seen) ? newlen : sizeof(seen));
+		/* what a table's entries do not use is whatever was on Apple's stack */
+		for (size_t e = 4; newlen == sizeof(seen) && e < sizeof(seen); e += 40) {
+			memset(seen + e + 4, 0, 4);
+			size_t used = 9 + (seen[e + 9] <= 28 ? seen[e + 9] : 28);
+			memset(seen + e + used, 0, 40 - used);
+		}
+		for (size_t i = 0; i < newlen; i++)
+			printf("%02x", seen[i]);
+		printf("\n");
+		if (necp_fail & 2) {
+			errno = EPERM;
+			return -1;
+		}
+		return 0;
+	}
+	if (necp_fail & 1) {
+		errno = ENOENT;
+		return -1;
+	}
+	if (old != NULL)
+		memcpy(old, necp_table, sizeof(necp_table));
+	*oldlen = sizeof(necp_table);
+	return 0;
+}
+
+INTERPOSE(sysctl_other, sysctlbyname)
 
 /* what the daemon says by itself: the test hands it to the last nesessionmanager connection */
 static xpc_handler_t session_events;

@@ -50,6 +50,8 @@ rnd(unsigned n)
 	return (seed >> 16) % n;
 }
 
+xpc_object_t xpc_create_from_plist(const void *, size_t);
+
 static void
 random_key(char *k)
 {
@@ -1005,6 +1007,141 @@ ondemand(void)
 	}
 }
 
+/* ---- the destinations that stay when NECP drops everything ---- */
+
+static void
+plist(const char *path, const char *body)
+{
+	if (body == NULL) {
+		unlink(path);
+		return;
+	}
+	FILE *f = fopen(path, "w");
+	if (*body != '\0')
+		fprintf(f, "<?xml version=\"1.0\"?><plist version=\"1.0\">%s</plist>", body);
+	fclose(f);
+}
+
+#define ENTRY(level, address, prefix) "<dict><key>Level</key>" level "<key>Address</key><string>" address \
+	"</string><key>Prefix</key><integer>" prefix "</integer></dict>"
+#define S(x) "<string>" x "</string>"
+
+static void
+drop(void)
+{
+	void (*necp)(const void *, int) = dlsym(RTLD_DEFAULT, "ne_test_necp");
+	print_object = dlsym(RTLD_DEFAULT, "ne_test_print");
+	if (necp == NULL) {
+		printf("no interposer\n");
+		return;
+	}
+	F(int, session_add_necp_drop_dest_from_path, const char *);
+	F(int, session_add_necp_drop_dest_from_dest_list, xpc_object_t);
+	F(int, session_initialize_necp_drop_dest, void);
+	F(int, session_initialize_necp_drop_all, void);
+	int (*check_alf)(void) = dlsym(lib, "check_alf_plist_if_enabled");
+	xpc_object_t (*copy_list)(void) = dlsym(lib, "necp_drop_dest_copy_dest_entry_list");
+
+	static const char list_path[] = "/tmp/ne_list.plist", necp_path[] = "/tmp/ne_necp.plist",
+	    alf_path[] = "/tmp/ne_alf.plist", terminus[] = "/tmp/ne_terminus.plist", neutil[] = "/tmp/ne_neutil.plist";
+	setenv("NE_TEST_NECP", necp_path, 1);
+	setenv("NE_TEST_ALF", alf_path, 1);
+	setenv("NE_TEST_TERMINUS", terminus, 1);
+	setenv("NE_TEST_NEUTIL", neutil, 1);
+
+	static const char *const lists[] = {
+		"<array/>",
+		"<array>" ENTRY(S("Control"), "10.0.0.0", "8") ENTRY(S("High"), "fd00::", "16") "</array>",
+		"<array>" ENTRY(S("PrivilegedTunnel"), "1.2.3.4", "32") ENTRY(S("Default"), "1.2.3.4", "32")
+		    ENTRY(S("Default"), "1.2.3.4", "32") ENTRY(S("Low"), "::1", "128") "</array>",
+		"<array>" ENTRY("<integer>1</integer>", "10.0.0.1", "24") ENTRY("<integer>2</integer>", "10.0.0.2", "24")
+		    ENTRY("<integer>3</integer>", "10.0.0.3", "24") "</array>",
+		"<array>" ENTRY("<integer>9</integer>", "10.0.0.3", "24") "</array>",
+		"<array>" ENTRY("<integer>10</integer>", "10.0.0.3", "24") "</array>",
+		"<array>" ENTRY(S("Control1"), "10.0.0.3", "24") "</array>",
+		"<array>" ENTRY(S("High1"), "10.0.0.3", "24") "</array>",
+		"<array>" ENTRY(S("control"), "10.0.0.3", "24") "</array>",
+		"<array>" ENTRY(S("High"), "10.0.0.3", "33") "</array>",
+		"<array>" ENTRY(S("High"), "10.0.0.3", "0") "</array>",
+		"<array>" ENTRY(S("High"), "fd00::1", "129") "</array>",
+		"<array>" ENTRY(S("High"), "nonsense", "8") "</array>",
+		"<array>" ENTRY(S("High"), "10.0.0.3", "8") "<string>x</string></array>",
+		"<array><dict><key>Level</key>" S("High") "<key>Address</key>" S("1.1.1.1") "</dict></array>",
+		"<array><dict><key>Level</key>" S("High") "<key>Address</key>" S("1.1.1.1")
+		    "<key>Prefix</key><integer>8</integer><key>Other</key><true/></dict></array>",
+		"<array>" ENTRY(S("High"), "1.0.0.1", "8") ENTRY(S("High"), "1.0.0.2", "8") ENTRY(S("High"), "1.0.0.3", "8")
+		    ENTRY(S("High"), "1.0.0.4", "8") ENTRY(S("High"), "1.0.0.5", "8") ENTRY(S("High"), "1.0.0.6", "8")
+		    ENTRY(S("High"), "1.0.0.7", "8") ENTRY(S("High"), "1.0.0.8", "8") "</array>",
+		"<array>" ENTRY(S("High"), "1.0.0.1", "8") ENTRY(S("High"), "1.0.0.2", "8") ENTRY(S("High"), "1.0.0.3", "8")
+		    ENTRY(S("High"), "1.0.0.4", "8") ENTRY(S("High"), "1.0.0.5", "8") ENTRY(S("High"), "1.0.0.6", "8")
+		    ENTRY(S("High"), "1.0.0.7", "8") ENTRY(S("High"), "1.0.0.8", "8") ENTRY(S("High"), "1.0.0.9", "8")
+		    "</array>",
+		"<dict/>", "", NULL, "junk" };
+
+	unsigned char table[0x144];
+	memset(table, 0, sizeof(table));
+	table[0] = 3;
+	static const unsigned char entries[3][20] = {
+		{ 4, 0, 0, 0, 0, 0, 0, 0, 24, 16, 2, 0, 0, 192, 168, 1, 0 },
+		{ 10, 0, 0, 0, 0, 0, 0, 0, 64, 28, 30, 0, 0, 0, 0, 0, 0 },
+		{ 77, 0, 0, 0, 0, 0, 0, 0, 8, 16, 2, 0, 0, 1, 2, 3, 4 } };
+	for (int i = 0; i < 3; i++)
+		memcpy(table + 4 + 40 * i, entries[i], 20);
+
+	for (int fail = 0; fail < 3; fail++) {
+		necp(table, fail);
+		printf("== fail %d\n", fail);
+		show("entries", copy_list());
+		for (int i = 0; i < (int)(sizeof(lists) / sizeof(lists[0])); i++) {
+			plist(list_path, lists[i]);
+			printf("list %d\n", i);
+			printf("path %d\n", session_add_necp_drop_dest_from_path(list_path));
+			xpc_object_t x = NULL;
+			if (lists[i] != NULL && *lists[i] == '<') {
+				FILE *f = fopen(list_path, "r");
+				char buf[4096];
+				size_t n = fread(buf, 1, sizeof(buf), f);
+				fclose(f);
+				x = xpc_create_from_plist(buf, n);
+			}
+			if (x != NULL)
+				printf("array %d\n", session_add_necp_drop_dest_from_dest_list(x));
+			plist(terminus, lists[i]);
+			plist(neutil, NULL);
+			printf("init %d\n", session_initialize_necp_drop_dest());
+			plist(neutil, lists[1]);
+			printf("init both %d\n", session_initialize_necp_drop_dest());
+		}
+		plist(terminus, NULL);
+		plist(neutil, NULL);
+		static const char *const levels[] = { NULL, "", "junk", "<dict/>",
+		    "<dict><key>drop_all_level</key>" S("High") "</dict>",
+		    "<dict><key>drop_all_level</key>" S("Last") "</dict>",
+		    "<dict><key>drop_all_level</key>" S("x") "</dict>",
+		    "<dict><key>drop_all_level</key><integer>2</integer></dict>",
+		    "<dict><key>drop_all_level</key><integer>0</integer></dict>",
+		    "<dict><key>drop_all_level</key><integer>50</integer></dict>" };
+		static const char *const alfs[] = { NULL, "junk", "<dict/>",
+		    "<dict><key>enable_drop_all</key><integer>1</integer></dict>",
+		    "<dict><key>enable_drop_all</key><integer>1</integer><key>globalstate</key><integer>2</integer></dict>",
+		    "<dict><key>enable_drop_all</key><integer>0</integer><key>globalstate</key><integer>1</integer></dict>" };
+		for (int a = 0; a < 6; a++) {
+			plist(alf_path, alfs[a]);
+			printf("alf %d %d\n", a, check_alf());
+			for (int l = 0; l < 10; l++) {
+				plist(necp_path, levels[l]);
+				printf("level %d %d\n", l, session_initialize_necp_drop_all());
+			}
+		}
+		printf("missing %d\n", session_add_necp_drop_dest_from_path("/nonexistent"));
+	}
+	unlink(list_path);
+	unlink(necp_path);
+	unlink(alf_path);
+	unlink(terminus);
+	unlink(neutil);
+}
+
 int
 main(int argc, char **argv)
 {
@@ -1020,7 +1157,8 @@ main(int argc, char **argv)
 	    { "data", data }, { "helper", helper },
 	    { "uuids", uuids },
 	    { "session", session },
-	    { "ondemand", ondemand } };
+	    { "ondemand", ondemand },
+	    { "drop", drop } };
 	for (size_t i = 0; i < sizeof(sections) / sizeof(sections[0]); i++)
 		if (strcmp(argv[1], "all") == 0 || strcmp(argv[1], sections[i].name) == 0)
 			sections[i].run();

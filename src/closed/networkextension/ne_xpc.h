@@ -29,6 +29,7 @@ void xpc_release(xpc_object_t);
 xpc_object_t xpc_copy(xpc_object_t);
 xpc_type_t xpc_get_type(xpc_object_t);
 xpc_object_t xpc_create_from_plist(const void *, size_t);
+int64_t xpc_int64_get_value(xpc_object_t);
 void xpc_dictionary_set_mach_send(xpc_object_t, const char *, unsigned int);
 unsigned int xpc_dictionary_copy_mach_send(xpc_object_t, const char *);
 
