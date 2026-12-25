@@ -1,7 +1,7 @@
 #!/bin/sh
 # SPDX-License-Identifier: BSD-2-Clause (our script; the sources are Apple's open projects, APSL-2.0, fetched by git, and ours in src/small)
 # The small libraries (libremovefile, libcommonCrypto digests among them) that Apple's libSystem re-exports and that our libraries and daemons import from, as Mach-O dylibs under OUT/usr/lib/system:
-#   libmacho (cctools), libsystem_collections (Libc/collections), libcopyfile (copyfile), libsystem_notify (Libnotify), libsystem_dnssd (mDNSResponder's client stub), and ours: libquarantine (none quarantined), libsystem_sandbox, libsystem_darwin (os_variant_*), libsystem_asl (syslog)
+#   libmacho (cctools), libsystem_collections (Libc/collections), libcopyfile (copyfile), libsystem_notify (Libnotify), libsystem_dnssd (mDNSResponder's client stub), and ours: libquarantine (none quarantined), libsystem_sandbox, libsystem_darwin (os_variant_*), libsystem_asl (syslog), and of the closed ones written from their behaviour (src/closed): libsystem_coreservices, libsystem_secinit, libsystem_featureflags, libsystem_sanitizers
 #   sh tools/small-libs.sh DYLDREPO WORK OUT [NAME...]      (same WORK and OUT as build.sh; run after it)
 # Each exports what it defines of Apple's list for that library (exports/NAME.exp).  Names that Apple's library has and ours does not are listed in OUT/small-libs-missing.txt.
 R=$(cd "$(dirname "$0")/.." && pwd); D=$(cd "$1" && pwd) || exit 1; W=$(cd "$2" && pwd); mkdir -p "$3"; OUT=$(cd "$3" && pwd); shift 3
@@ -32,7 +32,7 @@ CC1
 }
 : > $B/missing.txt
 NAMES="$*"
-for n in libmacho libsystem_collections libquarantine libcopyfile libremovefile libcommonCrypto libsystem_notify libsystem_dnssd libsystem_coreservices libsystem_sandbox libsystem_darwin libsystem_asl; do
+for n in libmacho libsystem_collections libquarantine libcopyfile libremovefile libcommonCrypto libsystem_notify libsystem_dnssd libsystem_coreservices libsystem_sandbox libsystem_darwin libsystem_asl libsystem_secinit libsystem_featureflags libsystem_sanitizers; do
 	[ -z "$NAMES" ] || case " $NAMES " in *" $n "*) ;; *) continue;; esac
 	case $n in
 	libmacho) build libmacho 1010 "-idirafter $W/cctools/include" $W/cctools/libmacho/arch.c $W/cctools/libmacho/getsecbyname.c $W/cctools/libmacho/getsegbyname.c $W/cctools/libmacho/slot_name.c $W/cctools/libmacho/swap.c $W/cctools/libmacho/get_end.c $W/cctools/libmacho/i386_swap.c ;;
@@ -49,6 +49,9 @@ for n in libmacho libsystem_collections libquarantine libcopyfile libremovefile 
 		rm -rf $B/darwin-src; mkdir -p $B/darwin-src; cp $LC/libdarwin/*.c $B/darwin-src/; grep -v '^#define HAS_APFS' $LC/libdarwin/dirstat.c > $B/darwin-src/dirstat.c
 		build libsystem_darwin 1 "-fblocks -include $R/src/small/darwin-shim/xbs.h -ffreestanding -DOS_CRASH_ENABLE_EXPERIMENTAL_LIBTRACE=1 -DPEAR_DARWIN=1 -iquote $LC/libdarwin/h -iquote $LC/libdarwin -I$R/src/small/darwin-shim -I$B/inc -idirafter $W/libsystem-obj/inc -I$R/src/libsystem/include -I$LC -I$LC/darwin -idirafter $X/bsd -idirafter $X/libkern -idirafter $X/osfmk -idirafter $P/private -idirafter $P/include -idirafter $T/private" $B/darwin-src/*.c ;;
 	libsystem_asl) build libsystem_asl 1 "" $R/src/small/asl.c ;;
+	libsystem_secinit) build libsystem_secinit 1 "-fblocks -I$R/src/closed/include" $R/src/closed/secinit/*.c ;;
+	libsystem_featureflags) build libsystem_featureflags 1 "-fblocks" $R/src/closed/featureflags/*.c ;;
+	libsystem_sanitizers) build libsystem_sanitizers 1 "" $R/src/closed/sanitizers/*.c ;;
 	esac
 done
 cp $B/missing.txt $OUT/small-libs-missing.txt
