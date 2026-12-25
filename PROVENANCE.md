@@ -44,3 +44,12 @@ Pristine copies (Xcode projects kept, files over 1 MB and `*.plist` left out).  
 | folder | origin | commit | licence | files |
 |---|---|---|---|---|
 | `upstream/freebsd-md` | freebsd/freebsd-src `releng/14.5`, `sys/kern` and `sys/sys` | `6883ae722e14` | RSA Data Security MD4/MD5 licence and BSD (file headers) | `md4c.c`, `md5c.c`, `md4.h`, `md5.h`, unmodified; used by `src/commoncrypto` (the SHA code is `dyld/upstream/freebsd-sha`) |
+
+## upstream/bearssl
+BearSSL by Thomas Pornin, MIT (LICENSE.txt), https://www.bearssl.org/git/BearSSL commit 7bea48e5e850ab4cafbe68d3765cdaba13a86d6f: `inc/`, `src/`, unmodified.  Used by src/corecrypto.
+
+## upstream/openbsd-crypto
+https://github.com/openbsd/src `sys/crypto` at 99172294b62f492e4d2cc5797be24a6fbc5bb178: blf.c, blf.h (Niels Provos, BSD-3-Clause), cast.c, cast.h, castsb.h (Steve Reid, public domain), unmodified.
+
+## src/corecrypto
+Ours (BSD-2-Clause), from the standards (FIPS, NIST SP, RFC) and the behaviour of macOS 26.7.2 observed by test programs.  No Apple corecrypto source or header is used.  md2_pi.h is the table of RFC 1319.
