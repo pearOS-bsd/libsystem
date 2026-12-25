@@ -137,6 +137,24 @@ static void challenge(struct field *f, const struct ccdigest_info *di, const str
 	ccdigest_final(di, dc, h);
 }
 
+/* the field, the curve and its base point; f's numbers are already taken */
+static int constants(struct field *f, struct pt *B)
+{
+	BIGNUM *e = num(f), *n = num(f);
+	int ok = 0;
+	if (!n) return 0;
+	BN_one(f->one);
+	BN_set_bit(f->p, 255); BN_sub_word(f->p, 19);
+	BN_hex2bn(&f->q, "1000000000000000000000000000000014def9dea2f79cd65812631a5cf5d3ed");
+	BN_set_word(f->a, 486662);
+	BN_set_word(n, 121666); BN_mod_inverse(n, n, f->p, f->bn);
+	BN_set_word(e, 121665); SUB(e, f->p, e); MUL(f->d, e, n); ADD(f->d2, f->d, f->d);
+	BN_set_word(n, 2); BN_copy(e, f->p); BN_sub_word(e, 1); BN_rshift(e, e, 2); BN_mod_exp(f->i, n, e, f->p, f->bn);
+	BN_set_word(n, 5); BN_mod_inverse(e, n, f->p, f->bn); BN_set_word(n, 4); MUL(e, e, n);	/* the base point: y = 4/5 */
+	ok = from_y(f, B, e, 0);
+	return ok;
+}
+
 static int verify(const struct ccvrf *c, const uint8_t *pk, size_t mlen, const void *msg, const uint8_t *proof)
 {
 	const struct ccdigest_info *di = c->di;
@@ -149,15 +167,7 @@ static int verify(const struct ccvrf *c, const uint8_t *pk, size_t mlen, const v
 	struct pt Y = point(f), B = point(f), G = point(f), H = point(f), U = point(f), V = point(f), T = point(f);
 	int rc = CCERR_PARAMETER;
 	if (!T.t) goto out;
-	BN_one(f->one);
-	BN_set_bit(f->p, 255); BN_sub_word(f->p, 19);
-	BN_hex2bn(&f->q, "1000000000000000000000000000000014def9dea2f79cd65812631a5cf5d3ed");
-	BN_set_word(f->a, 486662);
-	BN_set_word(n, 121666); BN_mod_inverse(n, n, f->p, f->bn);
-	BN_set_word(e, 121665); SUB(e, f->p, e); MUL(f->d, e, n); ADD(f->d2, f->d, f->d);
-	BN_set_word(n, 2); BN_copy(e, f->p); BN_sub_word(e, 1); BN_rshift(e, e, 2); BN_mod_exp(f->i, n, e, f->p, f->bn);
-	BN_set_word(n, 5); BN_mod_inverse(e, n, f->p, f->bn); BN_set_word(n, 4); MUL(e, e, n);	/* the base point: y = 4/5 */
-	if (!from_y(f, &B, e, 0)) goto out;
+	if (!constants(f, &B)) goto out;
 
 	rc = BAD_POINT;
 	if (!decode(f, &Y, pk)) goto out;
@@ -192,10 +202,108 @@ out:
 	return rc;
 }
 
-int ccvrf_factory_irtfdraft03_default(struct ccvrf *c)
+/* proving.  The secret is used with OpenSSL's variable time numbers, as verification is: see the note above */
+static void expand(const struct ccvrf *c, const uint8_t *sk, uint8_t h[64])
 {
-	*c = (struct ccvrf){ 32, 80, 64, 32, ccsha512_di(), verify };
+	ccdigest(c->di, 32, sk, h);
+	h[0] &= 248;
+	h[31] = (h[31] & 63) | 64;
+}
+static int prover(const struct ccvrf *c, const uint8_t *sk, size_t mlen, const void *msg, uint8_t *pk, uint8_t *proof)
+{
+	const struct ccdigest_info *di = c->di;
+	struct field F, *f = &F;
+	f->bn = BN_CTX_new();
+	if (!f->bn) return CCERR_PARAMETER;
+	BN_CTX_start(f->bn);
+	f->p = num(f); f->q = num(f); f->d = num(f); f->d2 = num(f); f->a = num(f); f->i = num(f); f->one = num(f);
+	BIGNUM *x = num(f), *k = num(f), *cc = num(f), *s = num(f);
+	struct pt B = point(f), Y = point(f), H = point(f), G = point(f), U = point(f), V = point(f);
+	uint8_t h[64], hs[32], kh[64], ch[64];
+	int rc = CCERR_PARAMETER;
+	if (!V.t || !constants(f, &B)) goto out;
+	expand(c, sk, h);
+	BN_lebin2bn(h, 32, x);
+	times(f, &Y, x, &B);
+	encode(f, pk, &Y);
+	if (proof) {
+		if (!hash_to_curve(f, &H, pk, msg, mlen)) goto out;
+		times(f, &G, x, &H);
+		encode(f, hs, &H);
+		ccdigest_di_decl(di, dc);
+		ccdigest_init(di, dc);
+		ccdigest_update(di, dc, 32, h + 32);
+		ccdigest_update(di, dc, 32, hs);
+		ccdigest_final(di, dc, kh);
+		BN_lebin2bn(kh, 64, k);
+		BN_mod(k, k, f->q, f->bn);
+		times(f, &U, k, &B);
+		times(f, &V, k, &H);
+		const struct pt *all[4] = { &H, &G, &U, &V };
+		challenge(f, di, all, ch);
+		BN_lebin2bn(ch, 16, cc);
+		BN_mod_mul(s, cc, x, f->q, f->bn);
+		BN_mod_add(s, s, k, f->q, f->bn);
+		encode(f, proof, &G);
+		memcpy(proof + 32, ch, 16);
+		BN_bn2lebinpad(s, proof + 48, 32);
+	}
+	rc = 0;
+out:
+	cc_clear(sizeof h, h);
+	cc_clear(sizeof kh, kh);
+	BN_CTX_end(f->bn);
+	BN_CTX_free(f->bn);
+	return rc;
+}
+/* the hash of a proof's Gamma times the cofactor */
+static int to_hash(const struct ccvrf *c, const uint8_t *proof, uint8_t *out)
+{
+	struct field F, *f = &F;
+	f->bn = BN_CTX_new();
+	if (!f->bn) return CCERR_PARAMETER;
+	BN_CTX_start(f->bn);
+	f->p = num(f); f->q = num(f); f->d = num(f); f->d2 = num(f); f->a = num(f); f->i = num(f); f->one = num(f);
+	struct pt B = point(f), G = point(f);
+	int rc = CCERR_PARAMETER;
+	if (!G.t || !constants(f, &B)) goto out;
+	rc = BAD_POINT;
+	if (!decode(f, &G, proof)) goto out;
+	for (int i = 0; i < 3; i++) add(f, &G, &G, &G);
+	uint8_t in[34] = { 4, 3 };
+	encode(f, in + 2, &G);
+	ccdigest(c->di, sizeof in, in, out);
+	rc = 0;
+out:
+	BN_CTX_end(f->bn);
+	BN_CTX_free(f->bn);
+	return rc;
+}
+
+int ccvrf_factory_irtfdraft03(struct ccvrf *c, const struct ccdigest_info *di)
+{
+	if (di->output_size != ccsha512_di()->output_size) return CCERR_PARAMETER;
+	*c = (struct ccvrf){ 32, 80, 64, 32, di, verify };
 	return 0;
+}
+int ccvrf_factory_irtfdraft03_default(struct ccvrf *c) { return ccvrf_factory_irtfdraft03(c, ccsha512_di()); }
+size_t ccvrf_sizeof_hash(const struct ccvrf *c) { return c->hash; }
+size_t ccvrf_sizeof_secret_key(const struct ccvrf *c) { return c->secret_key; }
+int ccvrf_derive_public_key(const struct ccvrf *c, size_t sklen, const uint8_t *sk, size_t pklen, uint8_t *pk)
+{
+	if (sklen != c->secret_key || pklen != c->public_key) return CCERR_PARAMETER;
+	return prover(c, sk, 0, NULL, pk, NULL);
+}
+int ccvrf_prove(const struct ccvrf *c, size_t sklen, const uint8_t *sk, size_t mlen, const void *msg, size_t prooflen, uint8_t *proof)
+{
+	uint8_t pk[32];
+	if (sklen != c->secret_key || prooflen != c->proof) return CCERR_PARAMETER;
+	return prover(c, sk, mlen, msg, pk, proof);
+}
+int ccvrf_proof_to_hash(const struct ccvrf *c, size_t prooflen, const uint8_t *proof, size_t hashlen, uint8_t *out)
+{
+	if (prooflen != c->proof || hashlen != c->hash) return CCERR_PARAMETER;
+	return to_hash(c, proof, out);
 }
 size_t ccvrf_sizeof_public_key(const struct ccvrf *c) { return c->public_key; }
 size_t ccvrf_sizeof_proof(const struct ccvrf *c) { return c->proof; }
