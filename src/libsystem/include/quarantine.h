@@ -17,11 +17,11 @@
 #define qtn_file_set_flags _qtn_file_set_flags
 #define qtn_error _qtn_error
 #define qtn_xattr_name _qtn_xattr_name
-/* QTN_SERIALIZED_DATA_MAX and QTN_FLAG_DO_NOT_TRANSLOCATE: the values are NOT read from Apple's header (not open); nothing is quarantined here, so they are never stored */
-#define QTN_SERIALIZED_DATA_MAX 1024
+/* QTN_SERIALIZED_DATA_MAX and QTN_FLAG_DO_NOT_TRANSLOCATE: Apple's header is not open, the values are not read from it */
+#define QTN_SERIALIZED_DATA_MAX 4096
 #define QTN_FLAG_DO_NOT_TRANSLOCATE 0x0100
 typedef struct _qtn_file *qtn_file_t;
-extern const char *qtn_xattr_name;
+extern const char qtn_xattr_name[];
 qtn_file_t qtn_file_alloc(void);
 void qtn_file_free(qtn_file_t);
 qtn_file_t qtn_file_clone(qtn_file_t);

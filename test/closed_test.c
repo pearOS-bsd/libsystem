@@ -1,13 +1,14 @@
 /* SPDX-License-Identifier: BSD-2-Clause */
 /*
  * The closed libraries we wrote, called through dlsym so that the same program runs against Apple's and ours:
- *   closed_test featureflags|secinit|sanitizers|coreservices LIBRARY
+ *   closed_test featureflags|secinit|sanitizers|coreservices|quarantine LIBRARY
  * test/closed.sh builds ours, runs both and compares the lines.
  */
 #include <dirent.h>
 #include <dlfcn.h>
 #include <errno.h>
 #include <stdbool.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -172,6 +173,98 @@ coreservices(void)
 	show("suffix", get());
 }
 
+/* the text forms, the accessors, and a file quarantined and read back */
+static void
+hex(const char *what, int r, const void *d, size_t n)
+{
+	printf("%s %d %zu:", what, r, n);
+	for (size_t i = 0; r == 0 && i < n; i++)
+		printf("%02x", ((const unsigned char *)d)[i]);
+	printf("\n");
+}
+
+static void
+quarantine(void)
+{
+	void *(*falloc)(void) = sym("_qtn_file_alloc"), *(*palloc)(void) = sym("_qtn_proc_alloc"), *(*fclone)(void *) = sym("_qtn_file_clone");
+	int (*from)(void *, const void *, size_t) = sym("_qtn_file_init_with_data"), (*to)(void *, char *, size_t *) = sym("_qtn_file_to_data");
+	uint32_t (*flags)(void *) = sym("_qtn_file_get_flags");
+	const char *(*agent)(void *) = sym("_qtn_file_get_identifier"), *(*error)(int) = sym("_qtn_error");
+	uint64_t (*when)(void *) = sym("_qtn_file_get_timestamp");
+	const void *(*meta)(void *) = sym("_qtn_file_get_metadata");
+	size_t (*metasize)(void *) = sym("_qtn_file_get_metadata_size");
+	void (*init)(void *) = sym("_qtn_file_init"), (*settime)(void *, uint64_t) = sym("_qtn_file_set_timestamp");
+	int (*setflags)(void *, uint32_t) = sym("_qtn_file_set_flags"), (*setagent)(void *, const char *) = sym("_qtn_file_set_identifier");
+	int (*setmeta)(void *, const void *, size_t) = sym("_qtn_file_set_metadata");
+	int (*withpath)(void *, const char *) = sym("_qtn_file_init_with_path"), (*apply)(void *, const char *) = sym("_qtn_file_apply_to_path");
+	static const char *const texts[] = { "q/0081;65a1b2c3;Safari;A1B2", "q/0000;0;;", "q/0083;ffffffff;a\\x3bb c;x\\x0ay", "0081;65a1b2c3;Safari;", "q/1;2;onlyagent", "", "q/0081;1;x\\;y" };
+	char out[1024], small[8], longer[400];
+	size_t n;
+	void *q = falloc();
+
+	printf("names %s %s\n", (const char *)sym("_qtn_xattr_name"), (const char *)sym("_qtn_label_name"));
+	for (int i = -3; i < 3; i++)
+		printf("error %d %s\n", i, error(i));
+	for (size_t i = 0; i < sizeof(texts) / sizeof(texts[0]); i++) {
+		int r = from(q, texts[i], strlen(texts[i]));
+
+		printf("data %zu %d %x %llu [%s] %zu\n", i, r, flags(q), (unsigned long long)when(q), agent(q), metasize(q));
+		hex("meta", 0, meta(q), metasize(q));
+		n = sizeof(out);
+		r = to(q, out, &n);
+		printf("back %d %zu [%s]\n", r, n, out);
+		n = sizeof(small);
+		r = to(q, small, &n);
+		printf("short %d %zu [%s]\n", r, n, small);
+	}
+	init(q);
+	setflags(q, 0x83);
+	settime(q, 0x12345678);
+	printf("set %d", setagent(q, "Pear Test;/{}$\"\\ \xc3\xa9"));
+	printf(" %d %d\n", setmeta(q, "\x01\x02 z", 4), setmeta(q, out, 65));
+	setmeta(q, "\x01\x02 z", 4);
+	memset(longer, 'a', 300);
+	longer[300] = 0;
+	n = sizeof(out);
+	printf("to %d", to(q, out, &n));
+	printf(" %zu [%s]\n", n, out);
+	void *c = fclone(q);
+	printf("long %d [%s] clone [%s]\n", setagent(q, longer), agent(q), agent(c));
+
+	char path[] = "/tmp/closed_test.XXXXXX";
+	int fd = mkstemp(path);
+	close(fd);
+	printf("fresh %d\n", withpath(q, path));
+	init(q);
+	setflags(q, 0x81);
+	settime(q, 0x65000000);
+	setagent(q, "closed_test");
+	printf("apply %d\n", apply(q, path));
+	int r = withpath(q, path);
+	printf("read %d %x %llu [%s]\n", r, flags(q), (unsigned long long)when(q), agent(q));
+	unlink(path);
+	printf("gone %d\n", withpath(q, path));
+
+	void *p = palloc();
+	int (*pfrom)(void *, const char *, size_t) = sym("_qtn_proc_init_with_data"), (*pto)(void *, char *, size_t *) = sym("_qtn_proc_to_data");
+	int (*pself)(void *) = sym("_qtn_proc_init_with_self"), (*pflags)(void *, uint32_t) = sym("_qtn_proc_set_flags");
+	uint32_t (*pget)(void *) = sym("_qtn_proc_get_flags");
+	const char *(*pid)(void *) = sym("_qtn_proc_get_identifier"), *(*pattern)(void *) = sym("_qtn_proc_get_path_exclusion_pattern");
+	static const char *const procs[] = { "q/0003;com.example.app;/tmp/\\x2a", "q/0000;x;", "q/0003;nothing", "q/ffff;x;", "bad" };
+
+	for (size_t i = 0; i < sizeof(procs) / sizeof(procs[0]); i++) {
+		int r = pfrom(p, procs[i], strlen(procs[i]));
+
+		printf("proc %zu %d %x [%s] [%s]\n", i, r, pget(p), pid(p), pattern(p) ? pattern(p) : "-");
+		n = sizeof(out);
+		r = pto(p, out, &n);
+		printf("back %d %zu [%s]\n", r, n, out);
+	}
+	printf("flags %d %d\n", pflags(p, 0x2000), pflags(p, 5));
+	r = pself(p);
+	printf("self %d %x [%s]\n", r, pget(p), pid(p));
+}
+
 int
 main(int argc, char **argv)
 {
@@ -179,7 +272,7 @@ main(int argc, char **argv)
 		const char *name;
 		void (*run)(void);
 	} tests[] = { { "featureflags", featureflags }, { "secinit", secinit }, { "sanitizers", sanitizers },
-	    { "coreservices", coreservices } };
+	    { "coreservices", coreservices }, { "quarantine", quarantine } };
 
 	if (argc < 3 || (lib = dlopen(argv[2], RTLD_NOW | RTLD_LOCAL | RTLD_FIRST)) == NULL) {
 		printf("usage: %s NAME LIBRARY (%s)\n", argv[0], argc < 3 ? "" : dlerror());

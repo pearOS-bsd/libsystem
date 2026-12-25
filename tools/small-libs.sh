@@ -1,7 +1,7 @@
 #!/bin/sh
 # SPDX-License-Identifier: BSD-2-Clause (our script; the sources are Apple's open projects, APSL-2.0, fetched by git, and ours in src/small)
 # The small libraries (libremovefile, libcommonCrypto digests among them) that Apple's libSystem re-exports and that our libraries and daemons import from, as Mach-O dylibs under OUT/usr/lib/system:
-#   libmacho (cctools), libsystem_collections (Libc/collections), libcopyfile (copyfile), libsystem_notify (Libnotify), libsystem_dnssd (mDNSResponder's client stub), and ours: libquarantine (none quarantined), libsystem_sandbox, libsystem_darwin (os_variant_*), libsystem_asl (syslog), and of the closed ones written from their behaviour (src/closed): libsystem_coreservices, libsystem_secinit, libsystem_featureflags, libsystem_sanitizers
+#   libmacho (cctools), libsystem_collections (Libc/collections), libcopyfile (copyfile), libsystem_notify (Libnotify), libsystem_dnssd (mDNSResponder's client stub), and ours: libsystem_sandbox, libsystem_darwin (os_variant_*), libsystem_asl (syslog), and of the closed ones written from their behaviour (src/closed): libquarantine, libsystem_coreservices, libsystem_secinit, libsystem_featureflags, libsystem_sanitizers
 #   sh tools/small-libs.sh DYLDREPO WORK OUT [NAME...]      (same WORK and OUT as build.sh; run after it)
 # Each exports what it defines of Apple's list for that library (exports/NAME.exp).  Names that Apple's library has and ours does not are listed in OUT/small-libs-missing.txt.
 R=$(cd "$(dirname "$0")/.." && pwd); D=$(cd "$1" && pwd) || exit 1; W=$(cd "$2" && pwd); mkdir -p "$3"; OUT=$(cd "$3" && pwd); shift 3
@@ -42,7 +42,7 @@ for n in libmacho libsystem_collections libquarantine libcopyfile libremovefile 
 	libsystem_notify) sh $R/tools/notify.sh $D $W $OUT || echo "libsystem_notify: not built" ;;
 	libsystem_dnssd) M=$W/mDNSResponder/mDNSShared; build libsystem_dnssd 2881 "-I$M -I$W/mDNSResponder/mDNSCore -I$W/mDNSResponder/mDNSMacOSX -DMDNS_NO_STRICT=1 -DMDNS_DEBUGMSGS=0" $M/dnssd_clientstub.c $M/dnssd_clientlib.c $M/dnssd_errstring.c $M/dnssd_ipc.c ;;
 	libsystem_collections) build libsystem_collections 1 "-I$B/inc -I$W/Libc/collections/Source" $W/Libc/collections/Source/collections_map.c $W/Libc/collections/Source/collections_set.c ;;
-	libquarantine) build libquarantine 1 "" $R/src/small/quarantine.c ;;
+	libquarantine) build libquarantine 1 "-fblocks -I$R/src/closed/include" $R/src/closed/quarantine/*.c ;;
 	libsystem_coreservices) build libsystem_coreservices 129 "-I$R/src/closed/coreservices" $R/src/closed/coreservices/*.c ;;
 	libsystem_sandbox) build libsystem_sandbox 1 "" $R/src/small/sandbox.c ;;
 	libsystem_darwin) # Libc's libdarwin, unmodified; only dirstat.c is taken without its APFS fast path (<apfs/apfs_fsctl.h> is closed; the walk of the directory gives the same counts)
