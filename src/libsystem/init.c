@@ -2,7 +2,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  * The initializer of our libSystem.B.dylib.  dyld runs it before any other; the order of the calls is the one of Apple's
  * Libsystem/init.c (apple-oss-distributions/Libsystem, read for the order, not copied).  libdispatch_init and _libxpc_initializer run when
- * libdispatch and libxpc are re-exported (tools/umbrella.sh).  Not started yet: _libtrace_init, __libdarwin_init,
+ * libdispatch and libxpc are re-exported (tools/umbrella.sh).  _libtrace_init runs after them when
+ * libsystem_trace is re-exported.  Not started yet: __libdarwin_init,
  * the sanitizers and __malloc_late_init.
  */
 #include <stddef.h>
@@ -46,6 +47,8 @@ extern void _libxpc_initializer(void) __attribute__((weak_import));
 extern void dispatch_atfork_prepare(void) __attribute__((weak_import)), dispatch_atfork_parent(void) __attribute__((weak_import)), dispatch_atfork_child(void) __attribute__((weak_import));
 extern void xpc_atfork_prepare(void) __attribute__((weak_import)), xpc_atfork_parent(void) __attribute__((weak_import)), xpc_atfork_child(void) __attribute__((weak_import));
 
+extern void _libtrace_init(void) __attribute__((weak_import)), _libtrace_fork_child(void) __attribute__((weak_import));
+
 static void atfork_prepare(unsigned int flags, ...)
 {
 	(void)flags;
@@ -59,7 +62,7 @@ static void atfork_parent(unsigned int flags, ...)
 static void atfork_child(unsigned int flags, ...)
 {
 	(void)flags;
-	_mach_fork_child(); _pthread_atfork_child(); _malloc_fork_child(); _dyld_fork_child(); if (dispatch_atfork_child) dispatch_atfork_child(); if (xpc_atfork_child) xpc_atfork_child(); _pthread_atfork_child_handlers();
+	_mach_fork_child(); _pthread_atfork_child(); _malloc_fork_child(); _dyld_fork_child(); if (dispatch_atfork_child) dispatch_atfork_child(); if (xpc_atfork_child) xpc_atfork_child(); if (_libtrace_fork_child) _libtrace_fork_child(); _pthread_atfork_child_handlers();
 }
 
 __attribute__((constructor))
@@ -89,4 +92,5 @@ libSystem_initializer(int argc, const char *argv[], const char *envp[], const ch
 	__pthread_late_init(envp, apple, vars);
 	if (libdispatch_init) libdispatch_init();	/* Apple's order: dispatch after libpthread's late init, then libxpc */
 	if (_libxpc_initializer) _libxpc_initializer();
+	if (_libtrace_init) _libtrace_init();
 }
