@@ -52,6 +52,7 @@ int ccec_make_priv(size_t bits, size_t xlen, const uint8_t *x, size_t ylen, cons
 int ccec_generate_key(ccec_const_cp_t, struct ccrng_state *, ccec_full_ctx_t);
 int ccec_generate_key_deterministic(ccec_const_cp_t, size_t entropy_len, const uint8_t *entropy, struct ccrng_state *, uint32_t flags, ccec_full_ctx_t);
 int ccec_generate_key_fips(ccec_const_cp_t, struct ccrng_state *, ccec_full_ctx_t);
+int ccec_generate_scalar_fips_retry(ccec_const_cp_t, struct ccrng_state *, cc_unit *);
 int ccec_sign(ccec_full_ctx_t, size_t dlen, const uint8_t *digest, size_t *siglen, uint8_t *sig, struct ccrng_state *);
 int ccec_verify(ccec_pub_ctx_t, size_t dlen, const uint8_t *digest, size_t siglen, const uint8_t *sig, bool *valid);
 int ccec_verify_composite(ccec_pub_ctx_t, size_t dlen, const uint8_t *digest, const uint8_t *r, const uint8_t *s, bool *valid);
