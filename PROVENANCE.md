@@ -61,5 +61,9 @@ BearSSL by Thomas Pornin, MIT (LICENSE.txt), https://www.bearssl.org/git/BearSSL
 ## upstream/openbsd-crypto
 https://github.com/openbsd/src `sys/crypto` at 99172294b62f492e4d2cc5797be24a6fbc5bb178: blf.c, blf.h (Niels Provos, BSD-3-Clause), cast.c, cast.h, castsb.h (Steve Reid, public domain), unmodified.
 
+## upstream/kyber
+
+The pq-crystals Kyber reference code (`ref/`), CC0 or Apache-2.0 (LICENSE), https://github.com/pq-crystals/kyber commit ce492cd3d56bfca61bd941b6a73da3764e799aae (the last before FIPS 203's domain separation in key generation: macOS's "Kyber"), unmodified.  Used by src/corecrypto.
+
 ## src/corecrypto
 Ours (BSD-2-Clause), from the standards (FIPS, NIST SP, RFC) and the behaviour of macOS 26.7.2 observed by test programs.  No Apple corecrypto source or header is used.  md2_pi.h is the table of RFC 1319.
