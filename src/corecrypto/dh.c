@@ -8,6 +8,9 @@
 #include "dh.h"
 #include "rsa.h"	/* pear_cc_field */
 
+const uint8_t *ccder_decode_constructed_tl(uint64_t, const uint8_t **, const uint8_t *, const uint8_t *), *ccder_decode_uint(cc_size, cc_unit *, const uint8_t *, const uint8_t *),
+	*ccder_decode_uint64(uint64_t *, const uint8_t *, const uint8_t *);
+
 enum { DH_MAX_N = 128 };
 
 /* words in use, and the order of two numbers of n words */
@@ -30,11 +33,15 @@ static void fill_gp(struct ccdh_gp *gp, cc_size n, const BIGNUM *p, const BIGNUM
 	dh_l(gp) = l;
 }
 
+/* macOS's 768-bit group (ccdh_gp_apple768, read from the running library), least significant word first; the generator is 2 */
+static const uint64_t apple768[12] = { 0xffffffffffffffff, 0xec14ad084d0a476d, 0xb7996e88529b1a37, 0xcbf608fb894c7297, 0x332ddefdaae97663, 0xbb1332a71044f868,
+	0x552a24e169ee3091, 0x66c505dbbeaf8ddc, 0x94619e6e28fccda3, 0xd4a0df17fccdb09a, 0x6575089ba8f8373b, 0xffffffffffffffff };
+
 /* ---- the named groups ---- */
-enum { G02, G05, G14, G15, G16, G17, G18, M1024, M2048A, M2048B, S1024, S2048, S3072, S4096, S8192, NGROUPS };
+enum { G02, G05, G14, G15, G16, G17, G18, M1024, M2048A, M2048B, S1024, S2048, S3072, S4096, S8192, A768, NGROUPS };
 static const struct { uint16_t n, l; } shape[NGROUPS] = {
 	{ 16, 160 }, { 24, 240 }, { 32, 320 }, { 48, 420 }, { 64, 480 }, { 96, 540 }, { 128, 620 }, { 16, 0 }, { 32, 0 }, { 32, 0 },
-	{ 16, 160 }, { 32, 256 }, { 48, 256 }, { 64, 384 }, { 128, 384 },
+	{ 16, 160 }, { 32, 256 }, { 48, 256 }, { 64, 384 }, { 128, 384 }, { 12, 160 },
 };
 static cc_unit *named[NGROUPS];
 static pthread_mutex_t named_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -64,6 +71,7 @@ static struct ccdh_gp *build(int i)
 	case S2048: s = SRP_get_default_gN("2048"); break;
 	case S3072: s = SRP_get_default_gN("3072"); break;
 	case S4096: s = SRP_get_default_gN("4096"); break;
+	case A768: p = BN_lebin2bn((const unsigned char *)apple768, sizeof apple768, NULL); break;
 	default: s = SRP_get_default_gN("8192"); break;
 	}
 	if (d) { DH_get0_pqg(d, &cp, &cq, &cg); p = BN_dup(cp); q = BN_dup(cq); BN_copy(g, cg); }
@@ -87,6 +95,42 @@ GROUP(ccdh_gp_rfc2409group02, G02) GROUP(ccdh_gp_rfc3526group05, G05) GROUP(ccdh
 GROUP(ccdh_gp_rfc3526group16, G16) GROUP(ccdh_gp_rfc3526group17, G17) GROUP(ccdh_gp_rfc3526group18, G18) GROUP(ccdh_gp_rfc5114_MODP_1024_160, M1024)
 GROUP(ccdh_gp_rfc5114_MODP_2048_224, M2048A) GROUP(ccdh_gp_rfc5114_MODP_2048_256, M2048B) GROUP(ccsrp_gp_rfc5054_1024, S1024)
 GROUP(ccsrp_gp_rfc5054_2048, S2048) GROUP(ccsrp_gp_rfc5054_3072, S3072) GROUP(ccsrp_gp_rfc5054_4096, S4096) GROUP(ccsrp_gp_rfc5054_8192, S8192)
+GROUP(ccdh_gp_apple768, A768)
+
+/* the named group with this prime and generator (words of n) */
+static ccdh_const_gp_t lookup(cc_size n, const cc_unit *p, const cc_unit *g)
+{
+	for (int i = 0; i < NGROUPS; i++) {
+		if (shape[i].n > n) continue;
+		ccdh_const_gp_t k = group(i);
+		if (!ccn_cmpn(n, p, k->n, dh_p(k)) && !ccn_cmpn(n, g, k->n, dh_g(k))) return k;
+	}
+	return NULL;
+}
+
+/* SEQUENCE { p, g, l OPTIONAL } into gp, whose n is set; a group macOS knows also gets its q */
+const uint8_t *ccder_decode_dhparams(struct ccdh_gp *gp, const uint8_t *der, const uint8_t *end)
+{
+	cc_size n = gp->n;
+	const uint8_t *body_end;
+	uint64_t l = 0;
+	der = ccder_decode_constructed_tl(0x2000000000000010ull, &body_end, der, end);
+	der = ccder_decode_uint(n, gp->ccn, der, body_end);
+	if (!der || !(gp->ccn[0] & 1)) return NULL;
+	BN_CTX *c = BN_CTX_new();
+	BIGNUM *p = bn(gp->ccn, n);
+	if (c && p) pear_cc_field((cc_unit *)gp, n, p, c);
+	BN_free(p);
+	BN_CTX_free(c);
+	der = ccder_decode_uint(n, dh_g(gp), der, body_end);
+	ccdh_const_gp_t k = lookup(n, gp->ccn, dh_g(gp));
+	memset(dh_q(gp), 0, 8 * n);
+	if (k) memcpy(dh_q(gp), dh_q(k), 8 * k->n);
+	const uint8_t *after = ccder_decode_uint64(&l, der, body_end);
+	if (after) der = after;
+	dh_l(gp) = l && l < 160 ? 160 : l;
+	return der;
+}
 
 /* p (and its words) from the caller; a named group with the same p and g is taken whole, any other p must be a prime with a known q or (p-1)/2 prime */
 int ccdh_init_gp_from_bytes(struct ccdh_gp *gp, cc_size n, size_t plen, const uint8_t *p, size_t glen, const uint8_t *g, size_t qlen, const uint8_t *q, size_t l)

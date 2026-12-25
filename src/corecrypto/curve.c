@@ -38,6 +38,10 @@ int cccurve25519_make_key_pair(struct ccrng_state *rng, uint8_t *pk, uint8_t *sk
 	if (e) return e;
 	sk[0] &= 248;
 	sk[31] = (sk[31] & 127) | 64;
+	uint8_t blind[32];	/* macOS blinds the public key with three more draws (32, 32, 8 bytes) */
+	static const size_t n[] = { 32, 32, 8 };
+	for (int i = 0; i < 3 && !e; i++) e = rng->generate(rng, n[i], blind);
+	if (e) return e;
 	return public_of(EVP_PKEY_X25519, 32, pk, sk);
 }
 

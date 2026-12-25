@@ -4,7 +4,9 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#ifndef PEAR_CC_H
 struct ccrng_state { int (*generate)(struct ccrng_state *, size_t, void *); };
+#endif
 static uint64_t seed = 7;
 static int det(struct ccrng_state *r, size_t n, void *p)
 {

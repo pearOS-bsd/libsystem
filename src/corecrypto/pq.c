@@ -141,7 +141,7 @@ int cckem_export_privkey(const struct cckem_ctx *c, size_t *len, void *out) { re
 int cckem_import_pubkey(const struct cckem_info *i, size_t len, const void *in, struct cckem_ctx *c)
 {
 	if (len != i->pk) return CCERR_PARAMETER;
-	cckem_full_ctx_init(c, i);	/* only the public part: the context may be a public one */
+	cckem_pub_ctx_init(c, i);	/* only the public part: the context may be a public one */
 	memcpy(kem_pk(c), in, len);
 	return 0;
 }
@@ -155,6 +155,16 @@ int cckem_import_privkey(const struct cckem_info *i, size_t len, const void *in,
 	return 0;
 }
 
+/* a generator that hands out bytes already drawn */
+struct drawn { struct ccrng_state rng; const uint8_t *p; };
+static int hand_out(struct ccrng_state *r, size_t n, void *out)
+{
+	struct drawn *d = (struct drawn *)r;
+	memcpy(out, d->p, n);
+	d->p += n;
+	return 0;
+}
+
 int cckem_encapsulate(const struct cckem_ctx *c, size_t ctlen, void *ct, size_t sslen, void *ss, struct ccrng_state *rng)
 {
 	const struct cckem_info *i = c->info;
@@ -165,8 +175,12 @@ int cckem_encapsulate(const struct cckem_ctx *c, size_t ctlen, void *ct, size_t 
 		uint8_t ss_m[32], ss_x[32], ek[32];
 		t.h.info = &mlkem768;
 		memcpy(t.h.b, kem_pk(c), 1184);
-		int e = cckem_encapsulate(&t.h, 1088, ct, 32, ss_m, rng);
-		if (!e) e = rng->generate(rng, 32, ek);
+		uint8_t r[64];	/* macOS draws both parts at once: ML-KEM's m, then the ephemeral X25519 key */
+		struct drawn d = { { hand_out }, r };
+		int e = rng->generate(rng, sizeof r, r);
+		if (!e) e = cckem_encapsulate(&t.h, 1088, ct, 32, ss_m, &d.rng);
+		if (!e) memcpy(ek, r + 32, 32);
+		cc_clear(sizeof r, r);
 		if (!e) e = cccurve25519_make_pub((uint8_t *)ct + 1088, ek);
 		if (!e) e = cccurve25519(ss_x, ek, kem_pk(c) + 1184);
 		if (!e) xwing_combine(ss, ss_m, ss_x, (uint8_t *)ct + 1088, kem_pk(c) + 1184);

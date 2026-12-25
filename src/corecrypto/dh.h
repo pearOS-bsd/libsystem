@@ -33,5 +33,6 @@ int ccdh_compute_shared_secret(ccdh_full_ctx_t, ccdh_pub_ctx_t, size_t *len, uin
 
 ccdh_const_gp_t ccdh_gp_rfc2409group02(void), ccdh_gp_rfc3526group05(void), ccdh_gp_rfc3526group14(void), ccdh_gp_rfc3526group15(void), ccdh_gp_rfc3526group16(void),
 	ccdh_gp_rfc3526group17(void), ccdh_gp_rfc3526group18(void), ccdh_gp_rfc5114_MODP_1024_160(void), ccdh_gp_rfc5114_MODP_2048_224(void), ccdh_gp_rfc5114_MODP_2048_256(void),
-	ccsrp_gp_rfc5054_1024(void), ccsrp_gp_rfc5054_2048(void), ccsrp_gp_rfc5054_3072(void), ccsrp_gp_rfc5054_4096(void), ccsrp_gp_rfc5054_8192(void);
+	ccsrp_gp_rfc5054_1024(void), ccsrp_gp_rfc5054_2048(void), ccsrp_gp_rfc5054_3072(void), ccsrp_gp_rfc5054_4096(void), ccsrp_gp_rfc5054_8192(void), ccdh_gp_apple768(void);
+const uint8_t *ccder_decode_dhparams(struct ccdh_gp *, const uint8_t *der, const uint8_t *end);
 #endif
