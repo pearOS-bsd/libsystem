@@ -159,8 +159,9 @@ registration_failed(xpc_object_t reply)
 		signature = reason;
 
 	if (domain != NULL) {
-		extern bool container_error_is_fatal(int, uint64_t);
-		if (strcmp(domain, "MCMErrorDomain") == 0 && !container_error_is_fatal(1, (uint64_t)code)) {
+		/* weak: a root without libsystem_containermanager must still load this library */
+		extern bool container_error_is_fatal(int, uint64_t) __attribute__((weak_import));
+		if (strcmp(domain, "MCMErrorDomain") == 0 && container_error_is_fatal && !container_error_is_fatal(1, (uint64_t)code)) {
 			fprintf(stderr, "libsecinit: %s\n", signature);
 			_exit(1);
 		}
@@ -308,8 +309,9 @@ _libsecinit_initializer(void)
 void
 libsecinit_delete_all_data_container_content_for_current_user(void)
 {
-	extern void container_delete_all_data_container_content_for_current_user(void);
-	container_delete_all_data_container_content_for_current_user();
+	extern void container_delete_all_data_container_content_for_current_user(void) __attribute__((weak_import));
+	if (container_delete_all_data_container_content_for_current_user)
+		container_delete_all_data_container_content_for_current_user();
 }
 
 /* auth is an AuthorizationExternalForm (32 bytes).  Returns an errno for a local failure, else secinitd's OSStatus. */
