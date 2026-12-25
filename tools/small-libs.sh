@@ -1,7 +1,7 @@
 #!/bin/sh
 # SPDX-License-Identifier: BSD-2-Clause (our script; the sources are Apple's open projects, APSL-2.0, fetched by git, and ours in src/small)
 # The small libraries (libremovefile, libcommonCrypto digests among them) that Apple's libSystem re-exports and that our libraries and daemons import from, as Mach-O dylibs under OUT/usr/lib/system:
-#   libmacho (cctools), libsystem_collections (Libc/collections), libcopyfile (copyfile), libsystem_notify (Libnotify), libsystem_dnssd (mDNSResponder's client stub), and ours: libsystem_darwin (os_variant_*), libsystem_asl (Apple's syslog, unmodified), libsystem_configuration (configd's client side), and of the closed ones written from their behaviour (src/closed): libsystem_sandbox, libquarantine, libsystem_coreservices, libsystem_secinit, libsystem_featureflags, libsystem_sanitizers, libsystem_trace (os_log), libkeymgr, libsystem_trial, libcache
+#   libmacho (cctools), libsystem_collections (Libc/collections), libcopyfile (copyfile), libsystem_notify (Libnotify), libsystem_dnssd (mDNSResponder's client stub), and ours: libsystem_darwin (os_variant_*), libsystem_asl (Apple's syslog, unmodified), libsystem_configuration (configd's client side), and of the closed ones written from their behaviour (src/closed): libsystem_sandbox, libquarantine, libsystem_coreservices, libsystem_secinit, libsystem_featureflags, libsystem_sanitizers, libsystem_trace (os_log), libkeymgr, libsystem_trial, libcache, libunc, and libkxld (xnu)
 #   sh tools/small-libs.sh DYLDREPO WORK OUT [NAME...]      (same WORK and OUT as build.sh; run after it)
 # Each exports what it defines of Apple's list for that library (exports/NAME.exp).  Names that Apple's library has and ours does not are listed in OUT/small-libs-missing.txt.
 R=$(cd "$(dirname "$0")/.." && pwd); D=$(cd "$1" && pwd) || exit 1; W=$(cd "$2" && pwd); mkdir -p "$3"; OUT=$(cd "$3" && pwd); shift 3
@@ -32,7 +32,7 @@ CC1
 }
 : > $B/missing.txt
 NAMES="$*"
-for n in libcorecrypto libmacho libsystem_collections libquarantine libcopyfile libremovefile libcommonCrypto libsystem_notify libsystem_dnssd libsystem_coreservices libsystem_sandbox libsystem_darwin libsystem_asl libsystem_configuration libsystem_secinit libsystem_featureflags libsystem_sanitizers libsystem_trace libkeymgr libsystem_trial libcache; do
+for n in libcorecrypto libmacho libsystem_collections libquarantine libcopyfile libremovefile libcommonCrypto libsystem_notify libsystem_dnssd libsystem_coreservices libsystem_sandbox libsystem_darwin libsystem_asl libsystem_configuration libsystem_secinit libsystem_featureflags libsystem_sanitizers libsystem_trace libkeymgr libsystem_trial libcache libunc libkxld; do
 	[ -z "$NAMES" ] || case " $NAMES " in *" $n "*) ;; *) continue;; esac
 	case $n in
 	libcorecrypto) O=$R/upstream/openbsd-crypto; U=$R/upstream/bearssl; S0=$R/src/corecrypto
@@ -52,6 +52,9 @@ for n in libcorecrypto libmacho libsystem_collections libquarantine libcopyfile 
 	libsystem_collections) build libsystem_collections 1 "-I$B/inc -I$W/Libc/collections/Source" $W/Libc/collections/Source/collections_map.c $W/Libc/collections/Source/collections_set.c ;;
 	libquarantine) build libquarantine 1 "-fblocks -I$R/src/closed/include" $R/src/closed/quarantine/*.c ;;
 	libsystem_coreservices) build libsystem_coreservices 129 "-I$R/src/closed/coreservices" $R/src/closed/coreservices/*.c ;;
+	libunc) build libunc 31 "" $R/src/closed/unc/unc.c ;;
+	libkxld) # xnu's kernel extension linker built for user space, as libkern/kxld/Makefile does
+		build libkxld 1 "-DPRIVATE -I$X/libkern -idirafter $X/libkern/libkern -idirafter $W/cctools/include -idirafter $X/libkern/kxld -idirafter $X/osfmk -idirafter $X/bsd -idirafter $X/EXTERNAL_HEADERS" $X/libkern/kxld/kxld*.c ;;
 	libcache) build libcache 95 "-fblocks -I$R/src/libsystem/include -idirafter $W/libsystem-obj/inc -idirafter $X/libkern" $R/src/closed/cache/cache.c ;;
 	libkeymgr) build libkeymgr 31 "" $R/src/closed/keymgr/keymgr.c ;;
 	libsystem_trial) build libsystem_trial 1 "" $R/src/closed/trial/trial.c ;;
