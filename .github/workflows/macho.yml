@@ -36,6 +36,7 @@ jobs:
             grep -E "^lib|^built" build.log
             # export gap gate: libsystem_kernel, platform and pthread must export every name of macOS 26.7.2 (exports/*.exp)
             awk '$1 ~ /^libsystem_(kernel|platform|pthread)$/ && $2 != $4 { print "export gap: " $0; bad = 1 } END { exit bad }' build.log
+            sudo sysctl kern.darwinator.dyld=1 kern.darwinator.use_cache=0
             sudo sh libsystem/test/run.sh /tmp/oss /tmp/root
   full-root:
     # every library of /usr/lib/system we have, libSystem.B re-exporting them (tools/full.sh), and the same checks in that root
@@ -78,4 +79,5 @@ jobs:
             grep -E "exports|^full root" build.log
             awk '$1 ~ /^libsystem_(kernel|platform|pthread|c|info|m|malloc)$/ && $2 != $4 { print "export gap: " $0; bad = 1 } END { exit bad }' build.log
             test ! -s /tmp/root/usr/lib/system/imports-missing.txt || { cat /tmp/root/usr/lib/system/imports-missing.txt; exit 1; }
+            sudo sysctl kern.darwinator.dyld=1 kern.darwinator.use_cache=0
             sudo sh libsystem/test/run.sh /tmp/oss /tmp/root

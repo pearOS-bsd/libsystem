@@ -1,25 +1,35 @@
 #!/bin/sh
 # SPDX-License-Identifier: BSD-2-Clause
 # The same test/closed_test.c in ROOT (the tree of tools/full.sh) on FreeBSD under darwinator, one library per NAME.
-#   sh test/closed-freebsd.sh WORK ROOT [EXPECTED]      (as root, darwinator loaded; EXPECTED holds the Mac's NAME.apple files of test/closed.sh)
+#   sh test/closed-freebsd.sh WORK ROOT EXPECTED      (as root, darwinator loaded, dyld=1 use_cache=0; EXPECTED is the OUT folder of test/closed.sh
+#   on the Mac: NAME.apple and the programs, which run here unchanged)
 #   NAMES (environment) picks the libraries.
+# A NAME passes when the program exits 0, every library it loaded is the file of ROOT and the output is the Mac's.
 R=$(cd "$(dirname "$0")/.." && pwd); W=$1; ROOT=$2; E=$3
-NAMES=${NAMES:-sandbox keymgr trial cache}
-CC=${CC:-/usr/local/llvm21/bin/clang}; LD=${LD64:-/usr/local/llvm21/bin/ld64.lld}
+. $R/test/nocache.sh
+nocache_require || exit 1
+[ -x "$E/closed_test" ] || { echo "usage: $0 WORK ROOT EXPECTED"; exit 1; }
+NAMES=${NAMES:-featureflags secinit sanitizers coreservices quarantine sandbox keymgr trial cache containermanager eligibility darwindirectory symptoms networkextension}
 mkdir -p $ROOT/tmp $ROOT/dev $ROOT/usr/local/bin
-$CC --target=x86_64-apple-macosx14.0 -fblocks -nostdinc -isystem $($CC --print-resource-dir)/include -isystem $W/dyld-sdk/usr/include -DXNU_PLATFORM_MacOSX -fno-stack-protector -D_FORTIFY_SOURCE=0 -w -c $R/test/closed_test.c -o $ROOT/tmp/closed_test.o || exit 1
-$LD -arch x86_64 -platform_version macos 14.0 14.0 -syslibroot $ROOT -e _main -o $ROOT/usr/local/bin/closed_test $ROOT/tmp/closed_test.o $ROOT/usr/lib/libSystem.B.dylib || exit 1
+cp $E/closed_test $E/symptoms_test $E/networkextension_test $ROOT/usr/local/bin/
+cp $E/symptoms_interpose.dylib $E/networkextension_interpose.dylib $ROOT/tmp/
 mounted=; mount | grep -q " $ROOT/dev " || { mount -t devfs devfs $ROOT/dev && mounted=1; }
-old=$(sysctl -n kern.darwinator.use_cache)
-sysctl kern.darwinator.dyld=1 kern.darwinator.use_cache=0 >/dev/null
 bad=0
 for n in $NAMES; do
 	lib=libsystem_$n; [ $n != quarantine ] || lib=libquarantine; [ $n != keymgr ] || lib=libkeymgr; [ $n != cache ] || lib=libcache
-	timeout 60 chroot $ROOT /usr/local/bin/closed_test $n /usr/lib/system/$lib.dylib > $ROOT/tmp/$n.ours 2>&1; st=$?
+	t=closed_test; ins=; sec=$n
+	[ $n != symptoms ] || { t=symptoms_test; ins=/tmp/symptoms_interpose.dylib; }
+	[ $n != networkextension ] || { t=networkextension_test; ins=/tmp/networkextension_interpose.dylib; sec=all; }
+	rm -f $ROOT/tmp/loaded.log
+	DYLD_PRINT_LIBRARIES=1 DYLD_PRINT_TO_FILE=/tmp/loaded.log DYLD_INSERT_LIBRARIES=$ins timeout 120 chroot $ROOT /usr/local/bin/$t $sec /usr/lib/system/$lib.dylib > $ROOT/tmp/$n.ours 2>&1; st=$?
 	echo "$n: status $st, $(wc -l < $ROOT/tmp/$n.ours | tr -d ' ') lines"
 	[ $st = 0 ] || bad=1
-	[ -z "$E" ] || [ ! -f $E/$n.apple ] || { echo "  differences from macOS: $(diff $E/$n.apple $ROOT/tmp/$n.ours | grep -c '^[<>]')"; diff $E/$n.apple $ROOT/tmp/$n.ours | head -20; }
+	grep -q " /usr/lib/system/$lib.dylib\$" $ROOT/tmp/loaded.log 2>/dev/null || { echo "  INVALID: $lib not in the list of loaded libraries"; bad=1; }
+	loaded_ours $ROOT $ROOT/tmp/loaded.log || bad=1
+	if cmp -s $E/$n.apple $ROOT/tmp/$n.ours; then echo "  same as macOS"; else
+		bad=1; echo "  differences from macOS: $(diff $E/$n.apple $ROOT/tmp/$n.ours | grep -c '^[<>]')"; diff $E/$n.apple $ROOT/tmp/$n.ours | head -20
+	fi
 done
-sysctl kern.darwinator.use_cache=$old >/dev/null
+nocache_require || bad=1
 [ -z "$mounted" ] || umount $ROOT/dev
 exit $bad
