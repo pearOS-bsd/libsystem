@@ -30,11 +30,14 @@ The system C library layer (what `/usr/lib/libSystem.B.dylib` is made of): `libs
 | libsystem_featureflags | 2 | 2 | `src/closed/featureflags` |
 | libsystem_sanitizers | 57 | 57 | `src/closed/sanitizers`: with no sanitizer switched on; the ASan runtime is not written |
 | libsystem_sandbox | 167 | a few | `src/small/sandbox.c`: "nothing is sandboxed" |
-| libsystem_trace | 197 | 0 | |
+| libsystem_trace | 197 | 197 | `src/closed/trace` |
 | libsystem_containermanager | 423 | 0 | |
 | libcorecrypto | 1088 | 0 | Apple's published source may not be used (review-only licence) |
 
 `test/closed.sh` compares ours with Apple's (the `closed` job of `.github/workflows/mac.yml`).  On pearOS (Apple's cache under darwinator) featureflags, secinit and sanitizers print the same lines as Apple's; quarantine and coreservices differ in a few lines, to be settled on a Mac.  darwinator loads no "Quarantine" policy and answers success to it, so no file reads as quarantined there.
+
+## The full root
+`tools/full.sh DYLDREPO WORK OUT LIBDISPATCH LIBXPC LIBCXX LLVMDIR LIBOBJC` builds dyld, every library we have and a `libSystem.B` that re-exports all of `/usr/lib/system` (`PEAR_EXTERNAL=1`: `libsystem_c` 1360/1360, `libsystem_info` 431/431), and lists strong imports nothing exports.  `tools/small-libs.sh` also builds `libremovefile` (Apple's source, 14/14) and `libcommonCrypto` (ours: digests, HMAC, PBKDF2, random, 49/245; `src/commoncrypto/mac.sh` compares it with Apple's).  State, boot test and what blocks: `docs/development/USR-LIB-SYSTEM.md`.
 
 ## Libraries that do replace Apple's on a Mac
 | library | build | test on macOS (CI, `.github/workflows/mac.yml`) |

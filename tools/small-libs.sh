@@ -52,6 +52,7 @@ for n in libmacho libsystem_collections libquarantine libcopyfile libremovefile 
 	libsystem_secinit) build libsystem_secinit 1 "-fblocks -I$R/src/closed/include" $R/src/closed/secinit/*.c ;;
 	libsystem_featureflags) build libsystem_featureflags 1 "-fblocks" $R/src/closed/featureflags/*.c ;;
 	libsystem_sanitizers) build libsystem_sanitizers 1 "" $R/src/closed/sanitizers/*.c ;;
+	libsystem_trace) build libsystem_trace 1861 "-fblocks -fobjc-runtime=macosx -I$R/src/closed/trace" $R/src/closed/trace/*.c $R/src/closed/trace/*.m ;;
 	esac
 done
 cp $B/missing.txt $OUT/small-libs-missing.txt

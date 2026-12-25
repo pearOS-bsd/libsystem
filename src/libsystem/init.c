@@ -49,7 +49,7 @@ extern void xpc_atfork_prepare(void) __attribute__((weak_import)), xpc_atfork_pa
 
 /* the libraries of the initializer that are not open source (src/closed), weak for the same reason */
 extern void _sanitizers_init(const char *envp[]) __attribute__((weak_import));
-extern void _libtrace_init(void) __attribute__((weak_import));
+extern void _libtrace_init(void) __attribute__((weak_import)), _libtrace_fork_child(void) __attribute__((weak_import));
 extern void _libsecinit_initializer(void) __attribute__((weak_import));
 extern void _container_init(const char *envp[]) __attribute__((weak_import));
 extern void __libdarwin_init(const char *envp[], const char *apple[], const struct ProgramVars *) __attribute__((weak_import));
@@ -67,7 +67,7 @@ static void atfork_parent(unsigned int flags, ...)
 static void atfork_child(unsigned int flags, ...)
 {
 	(void)flags;
-	_mach_fork_child(); _pthread_atfork_child(); _malloc_fork_child(); _dyld_fork_child(); if (dispatch_atfork_child) dispatch_atfork_child(); if (xpc_atfork_child) xpc_atfork_child(); _pthread_atfork_child_handlers();
+	_mach_fork_child(); _pthread_atfork_child(); _malloc_fork_child(); _dyld_fork_child(); if (dispatch_atfork_child) dispatch_atfork_child(); if (xpc_atfork_child) xpc_atfork_child(); if (_libtrace_fork_child) _libtrace_fork_child(); _pthread_atfork_child_handlers();
 }
 
 __attribute__((constructor))

@@ -2,7 +2,7 @@ name: in place of Apple's (macOS)
 # builds our libraries on a Mac and runs the same test binary with Apple's and with ours (DYLD_LIBRARY_PATH)
 on:
   push:
-    paths: ['src/libclosure/**', 'src/libm/**', 'src/libmalloc/**', 'test/malloc_test.c', 'src/libinfo/**', 'test/libinfo_test.c', 'src/libsystem/include/**', 'tools/build-m.sh', 'test/libm_test.c', 'test/ulpdiff.py', 'src/libiconv/**', 'src/libresolv/**', 'upstream/libiconv/**', 'upstream/libresolv/**', 'exports/**', 'src/libcopyfile/**', 'src/libmacho/**', 'src/libdnssd/**', 'test/copyfile_test.c', 'test/macho_test.c', 'test/dnssd_test.c', 'src/closed/**', 'test/closed_test.c', 'test/closed.sh', 'src/commoncrypto/**', 'test/commoncrypto_test.c', 'upstream/freebsd-md/**', '.github/workflows/mac.yml']
+    paths: ['src/libclosure/**', 'src/libm/**', 'src/libmalloc/**', 'test/malloc_test.c', 'src/libinfo/**', 'test/libinfo_test.c', 'src/libsystem/include/**', 'tools/build-m.sh', 'test/libm_test.c', 'test/ulpdiff.py', 'src/libiconv/**', 'src/libresolv/**', 'upstream/libiconv/**', 'upstream/libresolv/**', 'exports/**', 'src/libcopyfile/**', 'src/libmacho/**', 'src/libdnssd/**', 'test/copyfile_test.c', 'test/macho_test.c', 'test/dnssd_test.c', 'src/closed/**', 'test/closed_test.c', 'test/closed.sh', 'src/commoncrypto/**', 'test/commoncrypto_test.c', 'upstream/freebsd-md/**', 'test/trace_test.c', '.github/workflows/mac.yml']
   workflow_dispatch:
 jobs:
   closed:
@@ -146,3 +146,14 @@ jobs:
         with:
           name: simd-probe
           path: ${{ runner.temp }}/out/*.txt
+  libsystem_trace:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15-intel, macos-26-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: ours against Apple's libsystem_trace
+        run: sh src/closed/trace/mac.sh "$RUNNER_TEMP/out"
