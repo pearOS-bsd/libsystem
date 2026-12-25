@@ -4,21 +4,24 @@
 # with ours and compares the output.      sh test/closed.sh OUT [NAME...]
 R=$(cd "$(dirname "$0")/.." && pwd); mkdir -p "$1"; OUT=$(cd "$1" && pwd); shift
 CC=${CC:-cc}; A="-arch x86_64"
-NAMES=${*:-featureflags secinit sanitizers coreservices quarantine sandbox keymgr trial cache containermanager eligibility darwindirectory symptoms}
+NAMES=${*:-featureflags secinit sanitizers coreservices quarantine sandbox keymgr trial cache containermanager eligibility darwindirectory symptoms networkextension}
 $CC $A -w -fblocks -o $OUT/closed_test $R/test/closed_test.c || exit 1
 # containermanagerd answers only programs with a code signing identifier
 codesign -s - -f -i org.pearos.closed-test $OUT/closed_test 2>/dev/null
 $CC $A -w -fblocks -dynamiclib -o $OUT/symptoms_interpose.dylib $R/test/symptoms_interpose.c || exit 1
 $CC $A -w -fblocks -o $OUT/symptoms_test $R/test/symptoms_test.c || exit 1
 codesign -s - -f -i org.pearos.closed-test $OUT/symptoms_test 2>/dev/null
+$CC $A -w -fblocks -o $OUT/networkextension_test $R/test/networkextension_test.c || exit 1
+codesign -s - -f -i org.pearos.closed-test $OUT/networkextension_test 2>/dev/null
 bad=0
 for n in $NAMES; do
 	src=$R/src/closed/$n
 	apple=libsystem_$n; [ $n != quarantine ] || apple=libquarantine; [ $n != keymgr ] || apple=libkeymgr; [ $n != cache ] || apple=libcache
 	$CC $A -w -fblocks -dynamiclib -undefined dynamic_lookup -I$R/src/closed/include -I$src -install_name $OUT/ours_$n.dylib -o $OUT/ours_$n.dylib $src/*.c || { bad=1; continue; }
 	ins=; t=$OUT/closed_test; [ $n != symptoms ] || { ins=$OUT/symptoms_interpose.dylib; t=$OUT/symptoms_test; }
-	DYLD_INSERT_LIBRARIES=$ins $t $n /usr/lib/system/$apple.dylib > $OUT/$n.apple 2>&1; a=$?
-	DYLD_INSERT_LIBRARIES=$ins $t $n $OUT/ours_$n.dylib > $OUT/$n.ours 2>&1; o=$?
+	sec=$n; [ $n != networkextension ] || { t=$OUT/networkextension_test; sec=all; }
+	DYLD_INSERT_LIBRARIES=$ins $t $sec /usr/lib/system/$apple.dylib > $OUT/$n.apple 2>&1; a=$?
+	DYLD_INSERT_LIBRARIES=$ins $t $sec $OUT/ours_$n.dylib > $OUT/$n.ours 2>&1; o=$?
 	if cmp -s $OUT/$n.apple $OUT/$n.ours && [ $a = $o ]; then
 		echo "$n: the same $(wc -l < $OUT/$n.apple | tr -d ' ') lines (status $a)"
 	else
