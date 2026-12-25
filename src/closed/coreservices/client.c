@@ -5,7 +5,10 @@
  * user's directories, 0xb86e exit when idle, 0xb870 make one directory of a volume's relative path (the
  * parent as a fileport), 0xb872 the directory of a suffix.
  */
+#include <crt_externs.h>
 #include <errno.h>
+#include <limits.h>
+#include <pthread.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -20,9 +23,94 @@ extern kern_return_t bootstrap_look_up(mach_port_t, const char *, mach_port_t *)
 extern bool _xpc_runtime_is_app_sandboxed(void);
 extern bool dyld_process_is_restricted(void);
 extern int fileport_makeport(int, mach_port_t *);
+extern int csops(pid_t, unsigned int, void *, size_t);
+extern int sandbox_container_path_for_pid(pid_t, char *, size_t);
+extern void *xpc_bundle_create_main(void);
+extern const char *xpc_bundle_get_property(void *, int);
+extern void xpc_release(void *);
+extern void *container_create_or_lookup_for_current_user(uint64_t, const char *, bool, bool, bool *, uint64_t *);
+extern const char *container_get_identifier(void *);
+extern void container_free_object(void *);
 
 static mach_port_t helper;
 static char *suffix_set;	/* from _set_user_dir_suffix, with the slash */
+static char *suffix_container;	/* the suffix of a sandboxed app */
+
+#define CS_OPS_IDENTITY 11
+
+/* the name of the directory that holds a container path ".../<name>/Data" */
+static bool
+container_name(const char *path, char *name)
+{
+	const char *last = strrchr(path, '/'), *p;
+
+	if (last == NULL)
+		return false;
+	for (p = last; p > path && p[-1] != '/'; p--)
+		;
+	if (p == path || p == last || last - p >= 1023)
+		return false;
+	memcpy(name, p, (size_t)(last - p));
+	name[last - p] = '\0';
+	return true;
+}
+
+/* the signing identifier, or the program's name */
+static bool
+identity_name(char *name)
+{
+	uint32_t head[2] = { 0, 0 };	/* blob header: magic, length (big endian) */
+
+	if (csops(getpid(), CS_OPS_IDENTITY, head, sizeof(head)) == -1 && errno == ERANGE) {
+		uint32_t len = __builtin_bswap32(head[1]);
+		char *blob = len > 8 && len <= 0x100000 ? malloc(len) : NULL;
+		if (blob != NULL && csops(getpid(), CS_OPS_IDENTITY, blob, len) == 0 && blob[len - 1] == '\0' && len - 8 < 1024) {
+			memcpy(name, blob + 8, len - 8);
+			free(blob);
+			return true;
+		}
+		free(blob);
+	}
+	const char *prog = *_NSGetProgname();
+	if (prog == NULL || *prog == '\0' || strlen(prog) >= 1024)
+		return false;
+	strlcpy(name, prog, 1024);
+	return true;
+}
+
+/* Run once by _get_user_dir_suffix, sandboxed or not (Apple's does the same: it leaves the errno of the calls) */
+static void
+suffix_container_init(void)
+{
+	char path[1024], *name = calloc(1024, 1);
+	bool have = false;
+
+	if (name == NULL)
+		return;
+	if (sandbox_container_path_for_pid(getpid(), path, sizeof(path)) == 0) {
+		uint64_t cls = 2, error = 1;	/* app data container; 4 for an app extension */
+		void *bundle = xpc_bundle_create_main();
+		if (bundle != NULL) {
+			const char *at = xpc_bundle_get_property(bundle, 2);	/* the bundle's path */
+			const char *dot = at != NULL ? strrchr(at, '.') : NULL;
+			if (dot != NULL && strcmp(dot, ".appex") == 0)
+				cls = 4;
+			xpc_release(bundle);
+		}
+		void *object = container_create_or_lookup_for_current_user(cls, NULL, false, false, NULL, &error);
+		if (object != NULL) {
+			strlcpy(name, container_get_identifier(object), 1024);
+			container_free_object(object);
+			have = true;
+		} else
+			have = container_name(path, name);
+	}
+	if (!have && !identity_name(name)) {
+		free(name);
+		return;
+	}
+	suffix_container = name;
+}
 
 static mach_port_t
 helper_port(void)
@@ -188,9 +276,15 @@ dirhelper_suffix(void)
 char *
 _get_user_dir_suffix(void)
 {
-	/* Apple's answers the variable as it is (without the slash it keeps itself) */
-	const char *s = _xpc_runtime_is_app_sandboxed() ? NULL : dyld_process_is_restricted() ? suffix_set : getenv("DIRHELPER_USER_DIR_SUFFIX");
+	static pthread_once_t once = PTHREAD_ONCE_INIT;
+	const char *s;
 
+	pthread_once(&once, suffix_container_init);
+	/* a sandboxed app has the name of its container; else the variable as it is (without the slash it keeps itself) */
+	if (_xpc_runtime_is_app_sandboxed())
+		s = suffix_container;
+	else
+		s = dyld_process_is_restricted() ? suffix_set : getenv("DIRHELPER_USER_DIR_SUFFIX");
 	return s != NULL ? strdup(s) : NULL;
 }
 
