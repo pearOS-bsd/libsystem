@@ -1,7 +1,7 @@
 #!/bin/sh
 # SPDX-License-Identifier: BSD-2-Clause (our script; the sources are Apple's open projects, APSL-2.0, fetched by git, and ours in src/small)
 # The small libraries (libremovefile, libcommonCrypto digests among them) that Apple's libSystem re-exports and that our libraries and daemons import from, as Mach-O dylibs under OUT/usr/lib/system:
-#   libmacho (cctools), libsystem_collections (Libc/collections), libcopyfile (copyfile), libsystem_notify (Libnotify), libsystem_dnssd (mDNSResponder's client stub), and ours: libquarantine (none quarantined), libsystem_sandbox, libsystem_darwin (os_variant_*), libsystem_asl (syslog)
+#   libmacho (cctools), libsystem_collections (Libc/collections), libcopyfile (copyfile), libsystem_notify (Libnotify), libsystem_dnssd (mDNSResponder's client stub), and ours: libquarantine (none quarantined), libsystem_sandbox, libsystem_darwin (os_variant_*), libsystem_asl (syslog), libsystem_trace (os_log)
 #   sh tools/small-libs.sh DYLDREPO WORK OUT [NAME...]      (same WORK and OUT as build.sh; run after it)
 # Each exports what it defines of Apple's list for that library (exports/NAME.exp).  Names that Apple's library has and ours does not are listed in OUT/small-libs-missing.txt.
 R=$(cd "$(dirname "$0")/.." && pwd); D=$(cd "$1" && pwd) || exit 1; W=$(cd "$2" && pwd); mkdir -p "$3"; OUT=$(cd "$3" && pwd); shift 3
