@@ -202,7 +202,9 @@ done
 $CC $CFL -c $R/src/libsystem/platform_extra.c -o $S/libsystem_platform/pear_platform_extra.o || exit 1
 $CC $CFL -c $R/src/libsystem/pthread_extra.c -o $S/libsystem_pthread/pear_pthread_extra.o || exit 1
 cp $B/init.o $S/libSystem.B/
-cp $W/dyld-obj/pear_digest.o $W/dyld-obj/pear_sha1.o $W/dyld-obj/pear_sha256c.o $W/dyld-obj/pear_sha512c.o $S/libsystem_malloc/
+# dyld's own digests, under corecrypto's names, for libmalloc and libdyld: each has its copy and neither exports it, or those would be found before
+# libcorecrypto's (they are other functions: a context made by one breaks in the other)
+for d in $S/libsystem_malloc $B/libdyld; do cp $W/dyld-obj/pear_digest.o $W/dyld-obj/pear_sha1.o $W/dyld-obj/pear_sha256c.o $W/dyld-obj/pear_sha512c.o $d/; done
 sh $R/tools/build-m.sh $W || exit 1
 python3 $R/tools/split.py $LD $NM $OUT $B $R/exports $B/libdyld/*.o $B/libdsup.a || exit 1
 cp $W/dyld-obj/dyld $OUT/usr/lib/dyld; chmod 755 $OUT/usr/lib/dyld

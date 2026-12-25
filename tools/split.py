@@ -46,7 +46,7 @@ def dyldlink(siblings):
     cmd = [ld, '-arch', 'x86_64', '-platform_version', 'macos', '14.0', '14.0', '-dylib', '--error-limit=0', '-install_name',
            '/usr/lib/system/libdyld.dylib', '-undefined', 'dynamic_lookup',
            # src/libsystem/dyld_extra.cpp's operators are libdyld's own (Apple's exports no such names)
-           *[x for n in ('__Znwm', '__ZdlPv', '__ZdlPvm', '___cxa_pure_virtual') for x in ('-unexported_symbol', n)], '-o', os.path.join(out, 'usr/lib/system/libdyld.dylib')]
+           *[x for n in ('__Znwm', '__ZdlPv', '__ZdlPvm', '___cxa_pure_virtual', '_ccdigest_*', '_ccsha*', '_cc_clear') for x in ('-unexported_symbol', n)], '-o', os.path.join(out, 'usr/lib/system/libdyld.dylib')]
     p = subprocess.run(cmd + dyldin + siblings, capture_output=True, text=True)
     if p.returncode:
         sys.exit('link libdyld failed:\n' + p.stderr[-3000:])
