@@ -66,4 +66,4 @@ https://github.com/openbsd/src `sys/crypto` at 99172294b62f492e4d2cc5797be24a6fb
 The pq-crystals Kyber reference code (`ref/`), CC0 or Apache-2.0 (LICENSE), https://github.com/pq-crystals/kyber commit ce492cd3d56bfca61bd941b6a73da3764e799aae (the last before FIPS 203's domain separation in key generation: macOS's "Kyber"), unmodified.  Used by src/corecrypto.
 
 ## src/corecrypto
-Ours (BSD-2-Clause), from the standards (FIPS, NIST SP, RFC) and the behaviour of macOS 26.7.2 observed by test programs.  No Apple corecrypto source or header is used.  md2_pi.h is the table of RFC 1319.
+Ours (BSD-2-Clause), from the standards (FIPS, NIST SP, RFC) and the behaviour of macOS 26.7.2 observed by test programs.  No Apple corecrypto source or header is used.  md2_pi.h is the table of RFC 1319.  sigma.c has no published specification: its transcripts and layouts were read with lldb from the library running on macOS 26.7.2, and its three KDF salts and labels, which both ends of an exchange must share, from that process's memory.
