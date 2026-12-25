@@ -20,7 +20,6 @@ enum { INVALID, DISCONNECTED, CONNECTING, CONNECTED, REASSERTING, DISCONNECTING 
 /* what a handler is told */
 enum { STATUS_CHANGED = 1, CANCELLED = 2, CONFIGURATION_CHANGED = 3 };
 
-struct ne_client;
 struct ne_session {
 	uuid_t id;
 	int type;
@@ -39,8 +38,6 @@ struct ne_client {
 	int references;
 };
 
-typedef struct ne_client *ne_session_t;
-
 static LIST_HEAD(, ne_session) sessions = LIST_HEAD_INITIALIZER(sessions);
 
 extern unsigned int bootstrap_port;
@@ -48,7 +45,6 @@ extern unsigned int audit_session_self(void);
 extern int sandbox_check(pid_t, const char *, int, ...);
 
 static void fetch_status(struct ne_session *, ne_session_t, dispatch_queue_t, void (^)(int));
-void ne_session_release(ne_session_t);
 
 static bool
 listed(struct ne_session *s)
@@ -443,7 +439,8 @@ ask(ne_session_t c, xpc_object_t m, const char *answer, dispatch_queue_t queue, 
 
 /* force: ask even when the daemon is not running, which starts it */
 void
-ne_session_get_info2(ne_session_t c, int type, bool force, dispatch_queue_t queue, void (^handler)(xpc_object_t))
+ne_session_get_info_with_parameters(ne_session_t c, int type, xpc_object_t options, bool force,
+    dispatch_queue_t queue, void (^handler)(xpc_object_t))
 {
 	dispatch_retain(queue);
 	void (^copy)(xpc_object_t) = Block_copy(handler);
@@ -453,11 +450,19 @@ ne_session_get_info2(ne_session_t c, int type, bool force, dispatch_queue_t queu
 		if (manager_pid() != 0 || force) {
 			m = command(6);
 			xpc_dictionary_set_int64(m, "SessionInfoType", type);
+			if (options != NULL)
+				xpc_dictionary_set_value(m, "SessionOptions", options);
 		}
 		ask(c, m, "SessionInfo", queue, copy);
 		if (m != NULL)
 			xpc_release(m);
 	});
+}
+
+void
+ne_session_get_info2(ne_session_t c, int type, bool force, dispatch_queue_t queue, void (^handler)(xpc_object_t))
+{
+	ne_session_get_info_with_parameters(c, type, NULL, force, queue, handler);
 }
 
 void
@@ -733,4 +738,17 @@ ne_session_set_device_communication_exception(bool enable)
 	xpc_connection_cancel(c);
 	xpc_release(c);
 	return ok;
+}
+
+/* whether this is the only handle of its session */
+__private_extern__ bool
+ne_session_only_handle(ne_session_t c)
+{
+	__block bool only = false;
+
+	dispatch_sync(nehelper_queue(), ^{
+		ne_session_t first = LIST_FIRST(&c->session->clients);
+		only = first != NULL && LIST_NEXT(first, link) == NULL;
+	});
+	return only;
 }

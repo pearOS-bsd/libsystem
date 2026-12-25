@@ -1142,6 +1142,105 @@ drop(void)
 	unlink(neutil);
 }
 
+/* ---- flow divert tokens ---- */
+
+static xpc_object_t
+token_reply(xpc_object_t request)
+{
+	if (xpc_dictionary_get_int64(request, "SessionCommandType") != 6)
+		return xpc_dictionary_create(NULL, NULL, 0);
+	xpc_object_t r = xpc_dictionary_create(NULL, NULL, 0), info = xpc_dictionary_create(NULL, NULL, 0);
+	if (session_mode == 1)
+		xpc_dictionary_set_data(info, "SessionFlowDivertTokenKey", "token", 5);
+	if (session_mode == 2)
+		xpc_dictionary_set_string(info, "SessionFlowDivertTokenKey", "token");
+	xpc_dictionary_set_value(r, "SessionInfo", info);
+	return r;
+}
+
+static void
+data_line(const char *what, xpc_object_t o)
+{
+	printf("%s ", what);
+	print_object(o);
+	printf("\n");
+}
+
+static void
+flow(void)
+{
+	void (*set_reply)(xpc_object_t (*)(xpc_object_t)) = dlsym(RTLD_DEFAULT, "ne_test_set_reply");
+	print_object = dlsym(RTLD_DEFAULT, "ne_test_print");
+	if (set_reply == NULL) {
+		printf("no interposer\n");
+		return;
+	}
+	set_reply(token_reply);
+	F(xpc_object_t, session_policy_copy_flow_divert_token, const unsigned char *, uint32_t, xpc_object_t,
+	    const char *);
+	F(xpc_object_t, session_policy_copy_flow_divert_token_with_key, uint32_t, xpc_object_t, const char *,
+	    xpc_object_t);
+	F(xpc_object_t, session_copy_app_data_from_flow_divert_token, xpc_object_t);
+	F(xpc_object_t, session_copy_app_data_from_flow_divert_socket, int);
+
+	struct sockaddr_in in = { sizeof(in), AF_INET, htons(80), { 0 } }, zero = in;
+	struct sockaddr_in6 in6 = { sizeof(in6), AF_INET6 }, zero6 = in6;
+	inet_pton(AF_INET, "10.1.2.3", &in.sin_addr);
+	inet_pton(AF_INET6, "fd00::1", &in6.sin6_addr);
+	struct sockaddr_in bad = in, shorter = in;
+	bad.sin_family = AF_UNIX;
+	shorter.sin_len = 8;
+	const struct { const char *name; const char *host; const void *address; size_t length; int64_t port;
+	    int multipath; const char *app; uint64_t unit; } cases[] = {
+		{ "none", NULL, NULL, 0, 80, 0, NULL, 0 }, { "host", "example.org", NULL, 0, 443, 0, NULL, 0 },
+		{ "host no port", "example.org", NULL, 0, 0, 0, NULL, 0 }, { "empty host", "", &in, 16, 80, 0, NULL, 0 },
+		{ "v4", NULL, &in, 16, 80, 1, NULL, 0 }, { "v4 zero", NULL, &zero, 16, 80, 0, NULL, 0 },
+		{ "v4 no port", NULL, &in, 16, 0, 0, NULL, 0 }, { "v6", NULL, &in6, 28, 80, 0, "app", 0 },
+		{ "v6 zero", NULL, &zero6, 28, 80, 0, NULL, 0 }, { "family", NULL, &bad, 16, 80, 0, NULL, 0 },
+		{ "short", NULL, &shorter, 16, 80, 0, NULL, 0 }, { "cut", NULL, &in, 12, 80, 0, NULL, 0 },
+		{ "both", "example.org", &in, 16, 70000, 1, "application", 258 }, { "empty app", "a", NULL, 0, 1, 0, "", 7 },
+	};
+	xpc_object_t key = xpc_data_create("0123456789abcdef0123456789abcdef", 32);
+	unsigned char null_id[16] = { 0 }, id[16] = { 5, 5 };
+
+	for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+		xpc_object_t p = xpc_dictionary_create(NULL, NULL, 0);
+		if (cases[i].host != NULL)
+			xpc_dictionary_set_string(p, "flow-host-name", cases[i].host);
+		if (cases[i].address != NULL)
+			xpc_dictionary_set_data(p, "flow-host-address", cases[i].address, cases[i].length);
+		xpc_dictionary_set_int64(p, "flow-host-port", cases[i].port);
+		xpc_dictionary_set_bool(p, "flow-multipath-requested", cases[i].multipath);
+		if (cases[i].app != NULL)
+			xpc_dictionary_set_data(p, "app-data", cases[i].app, strlen(cases[i].app));
+		if (cases[i].unit != 0)
+			xpc_dictionary_set_uint64(p, "aggregate_unit", cases[i].unit);
+		printf("== %s\n", cases[i].name);
+		xpc_object_t t = session_policy_copy_flow_divert_token_with_key(9, p, "com.example.app", key);
+		data_line("keyed", t);
+		if (t != NULL)
+			data_line("app", session_copy_app_data_from_flow_divert_token(t));
+		data_line("no key", session_policy_copy_flow_divert_token_with_key(9, p, NULL, NULL));
+		data_line("null id", session_policy_copy_flow_divert_token(null_id, 3, p, "s"));
+		data_line("no identifier", session_policy_copy_flow_divert_token(null_id, 3, p, NULL));
+		for (session_mode = 0; session_mode < 3; session_mode++) {
+			id[2] = i;
+			data_line("manager", session_policy_copy_flow_divert_token(id, 3, p, "com.example.app"));
+			usleep(20000);
+		}
+	}
+	static const struct { const char *bytes; size_t length; } tokens[] = {
+		{ "", 0 }, { "\x1f\0\0\0", 4 }, { "\x1f\0\0\0\0", 5 }, { "\x1f\0\0\0\2ab", 7 }, { "\x1f\0\0\0\3ab", 7 },
+		{ "\x01\0\0\0\0\x1f\0\0\0\1z", 11 }, { "\x01\0\0\0\x09z", 6 }, { "\x01\0\0\0\1z", 6 } };
+	for (size_t i = 0; i < sizeof(tokens) / sizeof(tokens[0]); i++)
+		data_line("token", session_copy_app_data_from_flow_divert_token(xpc_data_create(tokens[i].bytes,
+		    tokens[i].length)));
+	int s = socket(AF_INET, SOCK_STREAM, 0);
+	data_line("socket", session_copy_app_data_from_flow_divert_socket(s));
+	data_line("socket", session_copy_app_data_from_flow_divert_socket(-1));
+	close(s);
+}
+
 int
 main(int argc, char **argv)
 {
@@ -1158,7 +1257,8 @@ main(int argc, char **argv)
 	    { "uuids", uuids },
 	    { "session", session },
 	    { "ondemand", ondemand },
-	    { "drop", drop } };
+	    { "drop", drop },
+	    { "flow", flow } };
 	for (size_t i = 0; i < sizeof(sections) / sizeof(sections[0]); i++)
 		if (strcmp(argv[1], "all") == 0 || strcmp(argv[1], sections[i].name) == 0)
 			sections[i].run();
