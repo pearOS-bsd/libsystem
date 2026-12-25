@@ -5,7 +5,7 @@
 #include <openssl/bn.h>
 #include <openssl/ec.h>
 #include <openssl/obj_mac.h>
-#include "ec.h"
+#include "rsa.h"
 
 #define WORDS(n) (8 + 7 * (n))
 static cc_unit cp192[WORDS(3)], cp224[WORDS(4)], cp256[WORDS(4)], cp384[WORDS(6)], cp521[WORDS(9)];
@@ -13,8 +13,10 @@ static cc_unit cp192[WORDS(3)], cp224[WORDS(4)], cp256[WORDS(4)], cp384[WORDS(6)
 static void put(cc_unit *out, cc_size n, const BIGNUM *v) { BN_bn2lebinpad(v, (unsigned char *)out, (int)(8 * n)); }
 
 /* a field: n, bitlen, funcs, m[n], -m^-1 mod 2^64, R^2 mod m */
-static void field(cc_unit *w, cc_size n, const BIGNUM *m, BN_CTX *c)
+void pear_cc_field(cc_unit *w, cc_size n, const void *bignum_m, void *bn_ctx)
 {
+	const BIGNUM *m = bignum_m;
+	BN_CTX *c = bn_ctx;
 	BIGNUM *r2 = BN_new();
 	cc_unit inv = 1;
 	w[0] = n;
@@ -36,7 +38,7 @@ static void curve(cc_unit *w, cc_size n, int nid)
 	BIGNUM *p = BN_new(), *b = BN_new(), *x = BN_new(), *y = BN_new();
 	EC_GROUP_get_curve(g, p, NULL, b, c);
 	EC_POINT_get_affine_coordinates(g, EC_GROUP_get0_generator(g), x, y, c);
-	field(w, n, p, c);
+	pear_cc_field(w, n, p, c);
 	if (nid != NID_X9_62_prime192v1 && nid != NID_secp521r1) {	/* macOS keeps b in Montgomery form, except for P-192 and P-521 */
 		BN_lshift(b, b, (int)(64 * n));
 		BN_mod(b, b, p, c);
@@ -44,7 +46,7 @@ static void curve(cc_unit *w, cc_size n, int nid)
 	put(w + 4 + 2 * n, n, b);
 	put(w + 4 + 3 * n, n, x);
 	put(w + 4 + 4 * n, n, y);
-	field(w + 4 + 5 * n, n, EC_GROUP_get0_order(g), c);
+	pear_cc_field(w + 4 + 5 * n, n, EC_GROUP_get0_order(g), c);
 	BN_free(p); BN_free(b); BN_free(x); BN_free(y);
 	BN_CTX_free(c);
 	EC_GROUP_free(g);
