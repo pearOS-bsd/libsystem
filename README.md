@@ -29,7 +29,7 @@ The system C library layer (what `/usr/lib/libSystem.B.dylib` is made of): `libs
 | libsystem_secinit | 5 | 5 | `src/closed/secinit` |
 | libsystem_featureflags | 2 | 2 | `src/closed/featureflags` |
 | libsystem_sanitizers | 57 | 57 | `src/closed/sanitizers`: with no sanitizer switched on; the ASan runtime is not written |
-| libsystem_sandbox | 167 | a few | `src/small/sandbox.c`: "nothing is sandboxed" |
+| libsystem_sandbox | 167 | 167 | `src/closed/sandbox`: the policy calls (`__sandbox_ms`), extensions and `rootless_*` |
 | libsystem_trace | 197 | 197 | `src/closed/trace` |
 | libsystem_containermanager | 423 | 0 | |
 | libcorecrypto | 1088 | 0 | Apple's published source may not be used (review-only licence) |

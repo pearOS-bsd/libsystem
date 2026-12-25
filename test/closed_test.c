@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: BSD-2-Clause */
 /*
  * The closed libraries we wrote, called through dlsym so that the same program runs against Apple's and ours:
- *   closed_test featureflags|secinit|sanitizers|coreservices|quarantine LIBRARY
+ *   closed_test featureflags|secinit|sanitizers|coreservices|quarantine|sandbox LIBRARY
  * test/closed.sh builds ours, runs both and compares the lines.
  */
 #include <dirent.h>
@@ -265,6 +265,114 @@ quarantine(void)
 	printf("self %d %x [%s]\n", r, pget(p), pid(p));
 }
 
+/* libsystem_sandbox: what an unsandboxed program gets back */
+typedef struct { unsigned int v[8]; } token_t_;
+extern unsigned int mach_task_self_;
+extern int task_info(unsigned int, int, int *, unsigned int *);
+
+#define SHOW(x)	do { errno = 0; long long r_ = (long long)(x); printf("%s = %lld %d\n", #x, r_, r_ ? errno : 0); } while (0)
+
+static void
+sandbox(void)
+{
+	token_t_ me;
+	unsigned int count = 8;
+	task_info(mach_task_self_, 15 /* TASK_AUDIT_TOKEN */, (int *)me.v, &count);
+
+	int (*check)(int, const char *, int, ...) = sym("sandbox_check");
+	int (*check_at)(token_t_, const char *, int, ...) = sym("sandbox_check_by_audit_token");
+	int *no_report = sym("SANDBOX_CHECK_NO_REPORT");
+	SHOW(check(getpid(), NULL, 0));
+	SHOW(check(getpid(), "file-read-data", 1, "/etc/hosts"));
+	SHOW(check(getpid(), "file-write-data", 1 | *no_report, "/System/Library"));
+	SHOW(check(getpid(), "mach-lookup", 2, "com.apple.cfprefsd.daemon"));
+	SHOW(check(getpid(), "mach-register", 3, "com.pear.x"));
+	SHOW(check(getpid(), "user-preference-read", 6, "com.apple.finder"));
+	SHOW(check(getpid(), "iokit-open-user-client", 0));
+	SHOW(check(getpid(), "file-read-data", 99, "/etc/hosts"));
+	SHOW(check(999999, "file-read-data", 1, "/etc/hosts"));
+	SHOW(check_at(me, "file-read-data", 1, "/etc/hosts"));
+	SHOW(((int (*)(int, unsigned long long, const char *, int, ...))sym("sandbox_check_by_uniqueid"))(getpid(), 0, "file-read-data", 1, "/etc/hosts"));
+
+	char buf[1024] = "x";
+	int (*cpath)(int, char *, size_t) = sym("sandbox_container_path_for_pid");
+	SHOW(cpath(0, buf, sizeof(buf)));
+	SHOW(((int (*)(token_t_, char *, size_t))sym("sandbox_container_path_for_audit_token"))(me, buf, sizeof(buf)));
+	SHOW(((_Bool (*)(void))sym("_sandbox_in_a_container"))());
+
+	char *(*issue)(const char *, const char *, unsigned) = sym("sandbox_extension_issue_file");
+	long long (*consume)(const char *) = sym("sandbox_extension_consume");
+	int (*release)(long long) = sym("sandbox_extension_release");
+	const char **rd = sym("APP_SANDBOX_READ");
+	errno = 0;
+	char *t = issue(*rd, "/private/etc/hosts", 0);
+	printf("issue %d %d fields\n", t != NULL, errno);
+	if (t != NULL) {
+		long long h = consume(t);
+		printf("consume %d release %d\n", h >= 0, release(h));
+	}
+	printf("invalid %lld\n", consume("invalid"));
+	SHOW(consume("nonsense;token"));
+	char *t2 = issue(*rd, "/private/etc/hosts", 1);
+	printf("flags1 %s\n", t2 ? t2 : "(null)");
+	char *(*mach)(const char *, const char *, unsigned) = sym("sandbox_extension_issue_mach");
+	printf("mach %d\n", mach("com.apple.app-sandbox.mach", "com.pear.x", 0) != NULL);
+	int (*issue_fs)(const char *, uint64_t, char **) = sym("sandbox_issue_fs_extension");
+	char *t3 = NULL;
+	SHOW(issue_fs("/private/etc/hosts", 0, &t3));
+
+	const char *names[] = { "kSBXProfileNoInternet", "kSBXProfileNoNetwork", "kSBXProfileNoWrite", "kSBXProfileNoWriteExceptTemporary", "kSBXProfilePureComputation" };
+	for (int i = 0; i < 5; i++)
+		printf("%s %s\n", names[i], (const char *)sym(names[i]));
+	const char *strs[] = { "APP_SANDBOX_READ", "APP_SANDBOX_READ_WRITE", "APP_SANDBOX_MACH", "APP_SANDBOX_IOKIT_CLIENT", "IOS_SANDBOX_CONTAINER", "IOS_SANDBOX_APPLICATION_GROUP" };
+	for (int i = 0; i < 6; i++)
+		printf("%s %s\n", strs[i], *(const char **)sym(strs[i]));
+	const char *words[] = { "SANDBOX_CHECK_NO_REPORT", "SANDBOX_CHECK_CANONICAL", "SANDBOX_CHECK_NOFOLLOW", "SANDBOX_CHECK_NO_APPROVAL", "SANDBOX_CHECK_ALLOW_APPROVAL",
+	    "SANDBOX_CHECK_POSIX_READABLE", "SANDBOX_CHECK_POSIX_WRITEABLE", "SANDBOX_EXTENSION_DEFAULT", "SANDBOX_EXTENSION_PREFIXMATCH", "SANDBOX_EXTENSION_CANONICAL",
+	    "SANDBOX_EXTENSION_NO_REPORT", "SANDBOX_EXTENSION_NO_STORAGE_CLASS", "SANDBOX_EXTENSION_NOFOLLOW", "SANDBOX_EXTENSION_NOFOLLOW_ANY", "SANDBOX_EXTENSION_USER_INTENT",
+	    "SANDBOX_EXTENSION_MACL_LEARNING", "SANDBOX_PROFILE_TYPE_PLATFORM", "SANDBOX_PROFILE_TYPE_BASTION", "SANDBOX_PROFILE_TYPE_PROCESS", "SANDBOX_PROFILE_TYPE_AUTOBOX",
+	    "SANDBOX_PROFILE_TYPE_GLOBAL_OVERRIDE" };
+	for (int i = 0; i < 21; i++)
+		printf("%s 0x%x\n", words[i], *(uint32_t *)sym(words[i]));
+	const void **team = sym("kSandboxAppBundlePlatformTeamId");
+	printf("team self %d\n", *team == (const void *)team);
+
+	SHOW(((int (*)(void))sym("rootless_restricted_environment"))());
+	int (*trusted)(const char *) = sym("rootless_check_trusted");
+	SHOW(trusted("/System/Library"));
+	SHOW(trusted("/private/tmp"));
+	SHOW(((int (*)(int))sym("rootless_check_trusted_fd"))(0));
+	int (*restricted)(const char *, const char *) = sym("rootless_check_restricted_flag");
+	SHOW(restricted("/System/Library", NULL));
+	SHOW(restricted("/private/tmp", NULL));
+	SHOW(restricted("/nonexistent", NULL));
+	SHOW(((int (*)(const char *, const char *))sym("rootless_check_datavault_flag"))("/private/tmp", NULL));
+	SHOW(((int (*)(const char *))sym("rootless_protected_volume"))("/"));
+	void *(*parse)(const char *) = sym("rootless_manifest_parse");
+	_Bool (*preflight)(const char *, void *) = sym("rootless_preflight");
+	void *m = parse("/System/Library/Sandbox/rootless.conf");
+	const char *paths[] = { "/usr", "/usr/local/x", "/usr/bin/ls", "/private/tmp/x", "/etc/hosts", "/System", "/Applications/Safari.app", "/Library/Apple", "/nothing" };
+	for (int i = 0; m != NULL && i < 9; i++)
+		printf("preflight %s %d\n", paths[i], preflight(paths[i], m));
+	((void (*)(void *))sym("rootless_manifest_free"))(m);
+	SHOW(((int (*)(int, unsigned))sym("rootless_trusted_by_self_token"))(0, 3));
+
+	char gpu[1024];
+	SHOW(((int (*)(const char *, char *, size_t))sym("gpu_bundle_find_trusted"))("NoSuchThing", gpu, sizeof(gpu)));
+	int (*pref)(const char *) = sym("sandbox_requests_integrity_protection_for_preference_domain");
+	printf("pref %d %d\n", pref("com.apple.universalaccess") & 1, pref("com.apple.finder") & 1);
+	SHOW(((int (*)(const char *))sym("sandbox_enable_root_translation"))("/x"));
+	SHOW(((int (*)(const char *))sym("sandbox_builtin_query"))("x") & 1);
+	uint64_t attrs[0x450 / 8];
+	SHOW(((int (*)(void *))sym("sandbox_spawnattrs_init"))(attrs));
+	SHOW(((int (*)(void *, const char *))sym("sandbox_spawnattrs_setprofilename"))(attrs, "abc"));
+	SHOW(((int (*)(void *, const char *))sym("sandbox_spawnattrs_setcontainer"))(attrs, "/a/b"));
+	printf("attrs %llx %llx %.16llx\n", (unsigned long long)attrs[0], (unsigned long long)attrs[1], (unsigned long long)attrs[2]);
+	size_t sz = sizeof(buf);
+	SHOW(((int (*)(token_t_, char *, size_t *))sym("sandbox_proc_getprofilename"))(me, buf, &sz));
+	SHOW(((int (*)(const char *))sym("sandbox_note"))("pear"));
+}
+
 int
 main(int argc, char **argv)
 {
@@ -272,7 +380,7 @@ main(int argc, char **argv)
 		const char *name;
 		void (*run)(void);
 	} tests[] = { { "featureflags", featureflags }, { "secinit", secinit }, { "sanitizers", sanitizers },
-	    { "coreservices", coreservices }, { "quarantine", quarantine } };
+	    { "coreservices", coreservices }, { "quarantine", quarantine }, { "sandbox", sandbox }, };
 
 	if (argc < 3 || (lib = dlopen(argv[2], RTLD_NOW | RTLD_LOCAL | RTLD_FIRST)) == NULL) {
 		printf("usage: %s NAME LIBRARY (%s)\n", argv[0], argc < 3 ? "" : dlerror());
