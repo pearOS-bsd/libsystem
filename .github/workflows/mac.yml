@@ -2,7 +2,7 @@ name: in place of Apple's (macOS)
 # builds our libraries on a Mac and runs the same test binary with Apple's and with ours (DYLD_LIBRARY_PATH)
 on:
   push:
-    paths: ['src/libclosure/**', 'src/libm/**', 'src/libmalloc/**', 'test/malloc_test.c', 'src/libinfo/**', 'test/libinfo_test.c', 'src/libsystem/include/**', 'tools/build-m.sh', 'test/libm_test.c', 'test/ulpdiff.py', 'src/libiconv/**', 'src/libresolv/**', 'upstream/libiconv/**', 'upstream/libresolv/**', 'exports/**', 'src/libcopyfile/**', 'src/libmacho/**', 'src/libdnssd/**', 'test/copyfile_test.c', 'test/macho_test.c', 'test/dnssd_test.c', 'src/closed/**', 'test/closed_test.c', 'test/closed.sh', 'test/compiler_rt_test.c', 'test/kxld_test.c', 'test/kxld_kext.c', 'src/commoncrypto/**', 'test/commoncrypto_test.c', 'test/commoncrypto_full_test.c', 'test/commoncrypto_keys.h', 'upstream/freebsd-md/**', 'test/trace_test.c', 'exports/libsystem_trace.exp', 'src/corecrypto/**', 'test/corecrypto*', 'upstream/bearssl/**', 'upstream/openbsd-crypto/**', 'upstream/kyber/**', '.github/workflows/mac.yml']
+    paths: ['src/libclosure/**', 'src/libm/**', 'src/libmalloc/**', 'test/malloc_test.c', 'src/libinfo/**', 'test/libinfo_test.c', 'src/libsystem/include/**', 'tools/build-m.sh', 'test/libm_test.c', 'test/ulpdiff.py', 'src/libiconv/**', 'src/libresolv/**', 'upstream/libiconv/**', 'upstream/libresolv/**', 'exports/**', 'src/libcopyfile/**', 'src/libmacho/**', 'src/libdnssd/**', 'test/copyfile_test.c', 'test/macho_test.c', 'test/dnssd_test.c', 'src/closed/**', 'test/closed_test.c', 'test/closed.sh', 'test/compiler_rt_test.c', 'test/kxld_test.c', 'test/kxld_kext.c', 'src/commoncrypto/**', 'test/commoncrypto_test.c', 'test/commoncrypto_full_test.c', 'test/commoncrypto_keys.h', 'upstream/freebsd-md/**', 'test/trace_test.c', 'test/workgroup_test.c', 'exports/libsystem_trace.exp', 'src/corecrypto/**', 'test/corecrypto*', 'upstream/bearssl/**', 'upstream/openbsd-crypto/**', 'upstream/kyber/**', '.github/workflows/mac.yml']
   workflow_dispatch:
 jobs:
   closed:
@@ -17,6 +17,14 @@ jobs:
       - uses: actions/checkout@v4
       - name: differential test
         run: sh test/closed.sh "$RUNNER_TEMP/out"
+  workgroup:
+    # the workgroup symbols programs take from libSystem; the program is run in a root of tools/full.sh on FreeBSD too
+    runs-on: macos-26-intel
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: every symbol resolves
+        run: clang -w test/workgroup_test.c -o "$RUNNER_TEMP/workgroup_test" && "$RUNNER_TEMP/workgroup_test"
   corecrypto:
     # our libcorecrypto against the system's: one test program, the two outputs must be equal
     runs-on: macos-26-intel
