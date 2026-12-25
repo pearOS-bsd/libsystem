@@ -32,9 +32,11 @@ CC1
 }
 : > $B/missing.txt
 NAMES="$*"
-for n in libmacho libsystem_collections libquarantine libcopyfile libremovefile libcommonCrypto libsystem_notify libsystem_dnssd libsystem_coreservices libsystem_sandbox libsystem_darwin libsystem_asl libsystem_configuration libsystem_secinit libsystem_featureflags libsystem_sanitizers libsystem_trace libkeymgr libsystem_trial libcache; do
+for n in libcorecrypto libmacho libsystem_collections libquarantine libcopyfile libremovefile libcommonCrypto libsystem_notify libsystem_dnssd libsystem_coreservices libsystem_sandbox libsystem_darwin libsystem_asl libsystem_configuration libsystem_secinit libsystem_featureflags libsystem_sanitizers libsystem_trace libkeymgr libsystem_trial libcache; do
 	[ -z "$NAMES" ] || case " $NAMES " in *" $n "*) ;; *) continue;; esac
 	case $n in
+	libcorecrypto) O=$R/upstream/openbsd-crypto; U=$R/upstream/bearssl; S0=$R/src/corecrypto
+		build libcorecrypto 1 "-I$S0 -I$S0/shim -I$U/inc -I$U/src -DBR_USE_GETENTROPY=0" $S0/*.c $O/blf.c $O/cast.c $(for f in $(sh $S0/build.sh --bearssl); do echo $U/src/$f.c; done) ;;
 	libmacho) build libmacho 1010 "-idirafter $W/cctools/include" $W/cctools/libmacho/arch.c $W/cctools/libmacho/getsecbyname.c $W/cctools/libmacho/getsegbyname.c $W/cctools/libmacho/slot_name.c $W/cctools/libmacho/swap.c $W/cctools/libmacho/get_end.c $W/cctools/libmacho/i386_swap.c ;;
 	libcopyfile) build libcopyfile 223 "-I$R/src/libsystem/include -I$W/copyfile -I$W/Libinfo/membership.subproj -I$W/libsystem-obj/inc -I$B/inc" $W/copyfile/copyfile.c $W/copyfile/xattr_flags.c ;;
 	libremovefile) U=$R/upstream/removefile; build libremovefile 85 "-D__DARWIN_NON_CANCELABLE=1 -I$R/src/libsystem/include -I$R/src/copyfile-removefile/shim -idirafter $X/bsd -I$B/inc -I$U" $U/removefile.c $U/removefile_random.c $U/removefile_rename_unlink.c $U/removefile_sunlink.c $U/removefile_tree_walker.c ;;
