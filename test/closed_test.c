@@ -4,6 +4,9 @@
  *   closed_test featureflags|secinit|sanitizers|coreservices|quarantine|sandbox LIBRARY
  * test/closed.sh builds ours, runs both and compares the lines.
  */
+#include <pwd.h>
+#include <sys/wait.h>
+#include <fcntl.h>
 #include <ctype.h>
 #include <dirent.h>
 #include <dlfcn.h>
@@ -717,6 +720,289 @@ containermanager_parts(void)
 	}
 }
 
+/* the walk of a directory tree and the containers on the disk, in a tree of its own */
+static void
+write_container(const char *dir, const char *id, int cls, int n)
+{
+	char p[1200];
+	snprintf(p, sizeof(p), "%s/.com.apple.containermanagerd.metadata.plist", dir);
+	FILE *f = fopen(p, "w");
+	fprintf(f, "<?xml version=\"1.0\"?><plist version=\"1.0\"><dict><key>MCMMetadataUUID</key><string>%08d-1111-2222-3333-444444444444</string>"
+	    "<key>MCMMetadataIdentifier</key><string>%s</string><key>MCMMetadataContentClass</key><integer>%d</integer>"
+	    "<key>MCMMetadataInfo</key><dict><key>k</key><string>v</string></dict></dict></plist>", n, id, cls);
+	fclose(f);
+}
+
+static char disk_root[1024];
+static char *fake_home(void **error) { return strdup(disk_root); }
+
+static const char *
+below(const char *p)
+{
+	const char *at = p ? strstr(p, "/cm_disk") : NULL;
+	return at ? strchr(at + 1, '/') ? strchr(at + 1, '/') : "/" : p ? p : "(null)";
+}
+
+static char seen[64][300];
+static int seen_count;
+
+static int
+by_text(const void *a, const void *b)
+{
+	return strcmp(a, b);
+}
+
+static void
+show_container(const char *what, void *o, void *error)
+{
+	const char *(*id)(void *) = sym("container_object_get_identifier"), *(*path)(void *) = sym("container_object_get_path");
+	uint64_t (*cls)(void *) = sym("container_object_get_class"), (*type)(void *) = sym("container_error_get_type");
+	if (o) printf("%s: %s class %llu path %s\n", what, id(o), (unsigned long long)cls(o), below(path(o)));
+	else printf("%s: none, error %llu\n", what, error ? (unsigned long long)type(error) : 0);
+}
+
+static void
+containermanager_disk(void)
+{
+	char base[] = "/tmp/cm_disk.XXXXXX", p[1200], cmd[2400];
+	if (!mkdtemp(base) || !realpath(base, disk_root)) return;
+	snprintf(cmd, sizeof(cmd), "cd %s; mkdir -p t/a/b t/empty Library/Containers/c1/Data/x Library/Containers/c2 Library/Containers/bad Library/Containers/.hidden;"
+	    " printf hello > t/a/f; chmod 640 t/a/f; ln t/a/f t/a/hard; ln -s a/f t/link; printf x > t/a/b/g; chmod 700 t/a/b;"
+	    " printf y > Library/Containers/c1/Data/x/y", disk_root);
+	system(cmd);
+	snprintf(p, sizeof(p), "%s/Library/Containers/c1", disk_root); write_container(p, "org.pearos.one", 2, 1);
+	snprintf(p, sizeof(p), "%s/Library/Containers/c2", disk_root); write_container(p, "org.pearos.two", 4, 2);
+
+	bool (*walk)(const char *, uint64_t, uint64_t, int *, bool (^)(void *, bool *), bool (^)(const char *)) = sym("container_traverse_directory");
+	char *(*describe)(void *) = sym("container_traverse_node_copy_unlocalized_description");
+	void *(*copy)(void *) = sym("container_traverse_node_copy");
+	void (*node_free)(void *) = sym("container_traverse_node_free");
+	const char *(*name)(void *, size_t *) = sym("container_traverse_node_get_name"), *(*path)(void *, size_t *) = sym("container_traverse_node_get_path");
+	uint64_t (*get[13])(void *);
+	static const char *const getters[13] = { "get_depth_from_origin", "get_optional_dp_class", "get_optional_flags", "get_optional_gid",
+	    "get_optional_link_count", "get_optional_mode", "get_optional_uid", "get_subordinate_count", "get_optional_alloc_size" };
+	static const char *const flags[4] = { "is_directory", "is_regular_file", "is_symlink", "optional_has_acl" };
+	bool (*is[4])(void *);
+	for (int i = 0; i < 9; i++) { snprintf(p, sizeof(p), "container_traverse_node_%s", getters[i]); get[i] = sym(p); }
+	for (int i = 0; i < 4; i++) { snprintf(p, sizeof(p), "container_traverse_node_%s", flags[i]); is[i] = sym(p); }
+	uint64_t (**gp)(void *) = get;
+	bool (**ip)(void *) = is;
+	snprintf(p, sizeof(p), "%s/t", disk_root);
+	static const struct { uint64_t traverse, want; const char *skip, *stop; int leave_stop; } runs[] = { { 0, 0x3ff }, { 0, 0 }, { 1, 1 },
+	    { 2, 0x1cf }, { 3, 2 }, { 0, 4, "a" }, { 0, 8, NULL, "f" }, { 1, 0x10, "b" }, { 0, 0x20, NULL, NULL, 1 } };
+	for (size_t r = 0; r < sizeof(runs) / sizeof(runs[0]); r++) {
+		int error = -1;
+		const char *skip = runs[r].skip, *stop = runs[r].stop;
+		int leave_stop = runs[r].leave_stop;
+		uint64_t want = runs[r].want;
+		printf("walk %llu %llx\n", (unsigned long long)runs[r].traverse, (unsigned long long)want);
+		bool ok = walk(p, runs[r].traverse, want, &error, ^bool(void *n, bool *descend) {
+			size_t pl = 0, nl = 0;
+			const char *np = path(n, &pl), *nn = name(n, &nl);
+			printf(" %s %zu %s %zu:", below(np), pl, nn, nl);
+			for (int i = 0; i < 9; i++) {
+				uint64_t v = gp[i](n);
+				if (i == 0 || i == 4 || i == 5) v &= 0xffff;
+				else if (i != 2 && i != 8) v &= 0xffffffff;
+				printf(" %llu", (unsigned long long)v);
+			}
+			for (int i = 0; i < 4; i++) printf(" %d", ip[i](n));
+			printf(" fd%d\n", ((int (*)(void *))sym("container_traverse_node_get_optional_parent_fd"))(n) >= 0);
+			void *c = copy(n);
+			char *d = describe(c);
+			printf("  %zu\n", d ? strcspn(d, "[") : 0);
+			free(d);
+			node_free(c);
+			if (skip && strcmp(nn, skip) == 0) *descend = false;
+			return !(stop && strcmp(nn, stop) == 0);
+		}, ^bool(const char *dir) { printf(" leave %s\n", below(dir)); return !leave_stop; });
+		printf(" = %d %d\n", ok, error);
+	}
+	/* deeper than the walk keeps buffers: the outer directories are read again */
+	snprintf(p, sizeof(p), "cd %s; d=deep; for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22; do mkdir -p $d/d; : > $d/a; : > $d/z; d=$d/d; done", disk_root);
+	system(p);
+	snprintf(p, sizeof(p), "%s/deep", disk_root);
+	{
+		__block int nodes = 0, deepest = 0;
+		__block unsigned long sum = 0;
+		int error = -1;
+		bool ok = walk(p, 0, 0, &error, ^bool(void *n, bool *d) {
+			nodes++;
+			int at = (int)(gp[0](n) & 0xff);
+			if (at > deepest) deepest = at;
+			for (const char *c = path(n, NULL); *c; c++) sum = sum * 31 + (unsigned char)(strstr(path(n, NULL), "/deep") ? *c : 0);
+			return true;
+		}, NULL);
+		printf("deep %d nodes %d depth %d\n", ok, nodes, deepest);
+	}
+	/* the helpers of the walk */
+	{
+		void (*init)(void *) = sym("_container_traverse_state_init"), (*deinit)(void *) = sym("_container_traverse_state_deinit");
+		bool (*add)(void *, const char *, size_t) = sym("_container_traverse_path_push");
+		void (*cut)(void *) = sym("_container_traverse_path_pop");
+		const char *(*last)(const char *, size_t, size_t *) = sym("_container_traverse_get_last_path_component");
+		void *(*make)(void *) = sym("_container_traverse_continuation_create"), *(*take)(void *) = sym("_container_traverse_continuation_pop");
+		void (*give)(void *, void *) = sym("_container_traverse_continuation_push"), (*drop)(void *, void *) = sym("_container_traverse_continuation_free");
+		unsigned char state[0x420];
+		init(state);
+		char big[1100];
+		memset(big, 'n', sizeof(big));
+		static const size_t sizes[] = { 3, 1, 1020, 5 };
+		for (int i = 0; i < 4; i++) {
+			int added = add(state, big, sizes[i]);
+			printf("push %zu %d length %u\n", sizes[i], added, *(uint16_t *)(state + 0x418));
+		}
+		for (int i = 0; i < 4; i++) {
+			cut(state);
+			printf("pop length %u %zu\n", *(uint16_t *)(state + 0x418), strlen((char *)state + 0x18));
+		}
+		const char *words[] = { "/a/bc", "abc", "a/", "/" };
+		for (int i = 0; i < 4; i++) {
+			size_t n = 99;
+			const char *r = last(words[i], strlen(words[i]), &n);
+			printf("last %s: %s %zu\n", words[i], r ? r : "(null)", n);
+		}
+		for (int i = 0; i < 18; i++) printf("%d", make(state) != NULL);
+		printf(" depth %u buffers %u\n", state[0x41b], state[0x41a]);
+		void *one = take(state);
+		printf("taken %d depth %u\n", one != NULL, state[0x41b]);
+		give(state, one);
+		one = take(state);
+		drop(state, one);
+		printf("freed depth %u\n", state[0x41b]);
+		deinit(state);
+		printf("empty %d\n", take(state) == NULL);
+	}
+	int error = -1;
+	printf("missing %d", walk("/tmp/cm_disk.none", 0, 0, &error, ^bool(void *n, bool *d) { return true; }, NULL));
+	printf(" %d\n", error);
+	error = -1;
+	printf("no path %d %d\n", walk(NULL, 0, 0, &error, ^bool(void *n, bool *d) { return true; }, NULL), error);
+	snprintf(p, sizeof(p), "%s/t/a/f", disk_root);
+	error = -1;
+	printf("file %d", walk(p, 0, 0, &error, ^bool(void *n, bool *d) { printf(" %s", below(((const char *(*)(void *, size_t *))path)(n, NULL))); return true; }, NULL));
+	printf(" %d\n", error);
+	char *d = describe(NULL);
+	printf("description %s, getters %u %d\n", d, (unsigned)get[0](NULL), is[0](NULL));
+
+	/* containers on the disk */
+	void *(*at)(int, bool, bool, void **) = sym("container_paths_copy_container_at");
+	void *(*from)(const char *, char **, void **) = sym("container_paths_copy_container_from_path");
+	bool (*enumerate)(int, void *, void *, bool (^)(void *, void *)) = sym("container_paths_enumerate_containers_at");
+	void (*object_free)(void *) = sym("container_object_free"), (*error_free)(void *) = sym("container_error_free");
+	xpc_object_t (*info)(void *) = sym("container_object_get_info");
+	static const char *const dirs[] = { "Library/Containers/c1", "Library/Containers/c2", "Library/Containers/bad", "t" };
+	for (int i = 0; i < 4; i++)
+		for (int with = 0; with < 2; with++) {
+			void *e = NULL;
+			snprintf(p, sizeof(p), "%s/%s", disk_root, dirs[i]);
+			int fd = open(p, O_RDONLY);
+			void *o = at(fd, with, false, &e);
+			show_container(dirs[i], o, e);
+			if (o) printf(" info %d\n", info(o) != NULL);
+			if (o) object_free(o);
+			if (e) error_free(e);
+			close(fd);
+		}
+	/* the seam: our home is the tree */
+	void **table = sym("CMCONTAINERSEAM_DEFAULT");
+	struct { void *f[4]; } seam = { { table[0], table[1], (void *)fake_home, table[3] } };
+	for (int k = 0; k < 4; k++) {
+		Dl_info where;
+		printf("seam CONTAINER %d %s\n", k, dladdr(table[k], &where) && where.dli_sname ? where.dli_sname : "(null)");
+	}
+	((void (*)(typeof(seam)))sym("container_seam_container_set_common"))(seam);
+	static const char *const paths[] = { "Library/Containers/c1", "Library/Containers/c1/Data", "Library/Containers/c1/Data/x/y",
+	    "Library/Containers/c1/Datax", "Library/Containers/c2/q", "Library/Containers/bad", "Library/Containers", "Library/Caches", "t/a/f" };
+	for (size_t i = 0; i < sizeof(paths) / sizeof(paths[0]); i++) {
+		void *e = NULL;
+		char *rest = NULL;
+		snprintf(p, sizeof(p), "%s/%s", disk_root, paths[i]);
+		void *o = from(p, &rest, &e);
+		show_container(paths[i], o, e);
+		printf(" rest %s\n", rest ? rest : "(null)");
+		if (o) object_free(o);
+		if (e) error_free(e);
+	}
+	const char *others[] = { NULL, "/private/var/containers/none", "/usr/lib" };
+	for (int i = 0; i < 3; i++) {
+		void *e = NULL;
+		void *o = from(others[i], NULL, &e);
+		show_container(others[i] ? others[i] : "(null)", o, e);
+		if (e) error_free(e);
+	}
+	((void (*)(void))sym("container_seam_container_reset"))();
+
+	void *(*context)(void) = sym("container_paths_context_create");
+	void (*set_class)(void *, uint64_t) = sym("container_paths_context_set_class"), (*set_flags)(void *, uint64_t) = sym("container_paths_context_set_flags");
+	void (*set_persona)(void *, const char *) = sym("container_paths_context_set_persona_unique_string");
+	void (*context_free)(void *) = sym("container_paths_context_free");
+	int home_fd = open(disk_root, O_RDONLY);
+	for (uint64_t cls = 0; cls <= 15; cls++) {
+		void *c = context();
+		set_class(c, cls);
+		set_flags(c, 1);
+		__block int found = 0, failed = 0;
+		bool ok = enumerate(home_fd, NULL, c, ^bool(void *o, void *e) {
+			if (o) {
+				found++;
+				snprintf(seen[seen_count++ % 64], 300, "%s %s", ((const char *(*)(void *))sym("container_object_get_identifier"))(o),
+				    below(((const char *(*)(void *))sym("container_object_get_path"))(o)));
+			} else failed++;
+			return true;
+		});
+		qsort(seen, seen_count, sizeof(seen[0]), by_text);
+		for (int i = 0; i < seen_count; i++) printf(" item %s\n", seen[i]);
+		seen_count = 0;
+		printf("enumerate %llu = %d found %d failed %d\n", (unsigned long long)cls, ok, found, failed);
+		context_free(c);
+	}
+	printf("enumerate no context %d\n", enumerate(home_fd, NULL, NULL, ^bool(void *o, void *e) { printf(" told %d %d\n", o != NULL, e != NULL); return true; }));
+	close(home_fd);
+
+	char *(*root)(const char *, uint64_t, void *) = sym("container_paths_copy_container_root_path_for_context");
+	for (uint64_t cls = 0; cls <= 15; cls++)
+		for (uint64_t type = 0; type < 5; type++)
+			for (int k = 0; k < 4; k++) {
+				void *c = context();
+				set_class(c, cls);
+				if (k & 1) set_persona(c, "com.apple.containermanager.current-persona");
+				char *s = root(k & 2 ? "/pre" : NULL, type, c);
+				printf("root %llu %llu %d %s\n", (unsigned long long)cls, (unsigned long long)type, k, s ? (strstr(s, "/Users/") ? "home" : s) : "(null)");
+				context_free(c);
+			}
+	printf("root no context %d\n", root("/pre", 0, NULL) != NULL);
+
+	char *(*home_part)(uid_t, uint64_t, void **) = sym("container_paths_copy_uid_home_relative");
+	bool (*make)(uid_t, uint64_t, char **, void **) = sym("container_paths_create_uid_home_relative");
+	for (uint64_t type = 1; type <= 3; type++) {
+		void *e = NULL;
+		char *a = home_part(getuid(), type, &e);
+		printf("home %llu %s error %d\n", (unsigned long long)type, a ? "path" : "(null)", e != NULL);
+	}
+	/* what stops the process does so in a child */
+	for (int k = 1; k <= 4; k++) {
+		pid_t child = fork();
+		if (child == 0) {
+			char *made = NULL;
+			void *e = NULL;
+			if (k <= 3) {
+				bool ok = make(getuid(), k, &made, &e);
+				printf("make %d %d %s\n", k, ok, made && strstr(made, "/Library") ? strstr(made, "/Library") : "(null)");
+			} else
+				((void (*)(const char *, uid_t))sym("container_log_replication_enable_to_uid_relative_path"))("pearos-test", getuid());
+			_exit(0);
+		}
+		int status = 0;
+		waitpid(child, &status, 0);
+		printf("child %d stopped %d\n", k, WIFSIGNALED(status) != 0);
+	}
+	((void (*)(void))sym("container_log_replication_disable"))();
+	((void (*)(uid_t))sym("container_log_replication_prune_for_uid"))(getuid());
+	snprintf(cmd, sizeof(cmd), "rm -rf %s", disk_root);
+	system(cmd);
+}
+
 static void
 containermanager(void)
 {
@@ -780,6 +1066,7 @@ containermanager(void)
 	containermanager_phash(lib, apple, "written by it, read by Apple:");
 	containermanager_phash(apple, lib, "written by Apple, read by it:");
 	containermanager_parts();
+	containermanager_disk();
 
 	/* the daemon */
 	for (uint64_t c = 0; c < 16; c++) {
