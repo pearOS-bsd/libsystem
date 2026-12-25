@@ -66,3 +66,6 @@ _os_trial_factor_has_impl(const char *search_string)
 	free(factors);
 	return r;
 }
+
+const double libsystem_trialVersionNumber = 474.2;
+const char libsystem_trialVersionString[] = "@(#)PROGRAM:libsystem_trial  PROJECT:trial (pearOS)\n";
