@@ -381,6 +381,14 @@ sandbox(void)
 	SHOW(((int (*)(const char *))sym("sandbox_note"))("pear"));
 }
 
+/* libunc exports its two version symbols and nothing else */
+static void
+unc(void)
+{
+	printf("%s", (const char *)sym("uncVersionString"));
+	printf("%g\n", *(const double *)sym("uncVersionNumber"));
+}
+
 static void
 keymgr(void)
 {
@@ -1190,7 +1198,7 @@ main(int argc, char **argv)
 		void (*run)(void);
 	} tests[] = { { "featureflags", featureflags }, { "secinit", secinit }, { "sanitizers", sanitizers },
 	    { "coreservices", coreservices }, { "quarantine", quarantine }, { "sandbox", sandbox }, { "keymgr", keymgr }, { "trial", trial }, { "cache", cache }, { "containermanager", containermanager }, { "eligibility", eligibility },
-	    { "darwindirectory", darwindirectory }, };
+	    { "darwindirectory", darwindirectory }, { "unc", unc }, };
 
 	if (argc < 3 || (lib = dlopen(argv[2], RTLD_NOW | RTLD_LOCAL | RTLD_FIRST)) == NULL) {
 		printf("usage: %s NAME LIBRARY (%s)\n", argv[0], argc < 3 ? "" : dlerror());

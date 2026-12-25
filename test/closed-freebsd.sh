@@ -9,17 +9,19 @@ R=$(cd "$(dirname "$0")/.." && pwd); W=$1; ROOT=$2; E=$3
 . $R/test/nocache.sh
 nocache_require || exit 1
 [ -x "$E/closed_test" ] || { echo "usage: $0 WORK ROOT EXPECTED"; exit 1; }
-NAMES=${NAMES:-featureflags secinit sanitizers coreservices quarantine sandbox keymgr trial cache containermanager eligibility darwindirectory symptoms networkextension}
+NAMES=${NAMES:-featureflags secinit sanitizers coreservices quarantine sandbox keymgr trial cache containermanager eligibility darwindirectory symptoms networkextension unc compiler_rt kxld}
 mkdir -p $ROOT/tmp $ROOT/dev $ROOT/usr/local/bin
-cp $E/closed_test $E/symptoms_test $E/networkextension_test $ROOT/usr/local/bin/
+cp $E/closed_test $E/symptoms_test $E/networkextension_test $E/compiler_rt_test $E/kxld_test $E/kxld_dep.kext $E/kxld_test.kext $ROOT/usr/local/bin/
 cp $E/symptoms_interpose.dylib $E/networkextension_interpose.dylib $ROOT/tmp/
 mounted=; mount | grep -q " $ROOT/dev " || { mount -t devfs devfs $ROOT/dev && mounted=1; }
 bad=0
 for n in $NAMES; do
-	lib=libsystem_$n; [ $n != quarantine ] || lib=libquarantine; [ $n != keymgr ] || lib=libkeymgr; [ $n != cache ] || lib=libcache
+	lib=libsystem_$n; [ $n != quarantine ] || lib=libquarantine; [ $n != keymgr ] || lib=libkeymgr; [ $n != cache ] || lib=libcache; [ $n != unc ] || lib=libunc
+	[ $n != compiler_rt ] || lib=libcompiler_rt; [ $n != kxld ] || lib=libkxld
 	t=closed_test; ins=; sec=$n
 	[ $n != symptoms ] || { t=symptoms_test; ins=/tmp/symptoms_interpose.dylib; }
 	[ $n != networkextension ] || { t=networkextension_test; ins=/tmp/networkextension_interpose.dylib; sec=all; }
+	case $n in compiler_rt|kxld) t=${n}_test; sec=all ;; esac
 	rm -f $ROOT/tmp/loaded.log
 	DYLD_PRINT_LIBRARIES=1 DYLD_PRINT_TO_FILE=/tmp/loaded.log DYLD_INSERT_LIBRARIES=$ins timeout 120 chroot $ROOT /usr/local/bin/$t $sec /usr/lib/system/$lib.dylib > $ROOT/tmp/$n.ours 2>&1; st=$?
 	echo "$n: status $st, $(wc -l < $ROOT/tmp/$n.ours | tr -d ' ') lines"
