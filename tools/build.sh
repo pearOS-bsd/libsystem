@@ -164,7 +164,11 @@ XFL="$PI --target=x86_64-apple-macosx14.0 -std=c++20 -nostdinc -nostdinc++ -isys
 mkdir -p $B/libdyld
 # (dyld-1378's utils.cpp includes the old name of mach_o/Fixups.h; the header is the same)
 sed 's/#include "Fixup.h"/#include "Fixups.h"/' $W/dyld/libdyld/utils.cpp > $B/libdyld/utils.cpp
-for f in $R/src/libsystem/dyld_extra.cpp $W/dyld/libdyld/libdyldGlue.cpp $W/dyld/libdyld/LibSystemHelpers.cpp $W/dyld/libdyld/ThreadLocalVariables.cpp $W/dyld/libdyld/dyld_process_info.cpp $W/dyld/libdyld/dyld_process_info_notify.cpp $B/libdyld/utils.cpp $W/dyld/libdyld_introspection/dyld_introspection.cpp; do
+# Apple's libdyld takes its process introspection from Dyld.framework, which we do not have: without it the code of this file's
+# callers (dyld's own, for a boot argument that turns the framework off) is used
+sed 's|void\* handle = dlopen("/System/Library/PrivateFrameworks/Dyld.framework/Dyld", RTLD_LOCAL);|&\n        if (!handle) return;|' $W/dyld/libdyld_introspection/dyld_introspection.cpp > $B/libdyld/dyld_introspection.cpp
+grep -q "if (!handle) return;" $B/libdyld/dyld_introspection.cpp || { echo "libdyld: dyld_introspection.cpp not patched"; exit 1; }
+for f in $R/src/libsystem/dyld_extra.cpp $W/dyld/libdyld/libdyldGlue.cpp $W/dyld/libdyld/LibSystemHelpers.cpp $W/dyld/libdyld/ThreadLocalVariables.cpp $W/dyld/libdyld/dyld_process_info.cpp $W/dyld/libdyld/dyld_process_info_notify.cpp $B/libdyld/utils.cpp $B/libdyld/dyld_introspection.cpp; do
 	$CXX $XFL -c $f -o $B/libdyld/$(basename $f .cpp).o 2>$B/libdyld/$(basename $f).err && rm $B/libdyld/$(basename $f).err || { echo "== $f"; grep -m5 error: $B/libdyld/$(basename $f).err; }
 done
 $CC $CFL -c $R/src/libsystem/dyld_version.c -o $B/libdyld/dyld_version.o || exit 1

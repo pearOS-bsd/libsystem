@@ -5,6 +5,7 @@
  * test/closed.sh builds ours, runs both and compares the lines.
  */
 #include <pwd.h>
+#include <ftw.h>
 #include <sys/wait.h>
 #include <fcntl.h>
 #include <ctype.h>
@@ -729,6 +730,29 @@ containermanager_parts(void)
 }
 
 /* the walk of a directory tree and the containers on the disk, in a tree of its own */
+static const char *in_disk(const char *);
+
+static void
+put(const char *path, const char *text)
+{
+	int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+	if (fd < 0) return;
+	write(fd, text, strlen(text));
+	close(fd);
+}
+
+static int
+remove_one(const char *path, const struct stat *st, int flag, struct FTW *at)
+{
+	return remove(path);
+}
+
+static void
+remove_tree(const char *path)
+{
+	nftw(path, remove_one, 16, FTW_DEPTH | FTW_PHYS);
+}
+
 static void
 write_container(const char *dir, const char *id, int cls, int n)
 {
@@ -742,6 +766,14 @@ write_container(const char *dir, const char *id, int cls, int n)
 }
 
 static char disk_root[1024];
+static const char *
+in_disk(const char *name)
+{
+	static char p[1200];
+	snprintf(p, sizeof(p), "%s/%s", disk_root, name);
+	return p;
+}
+
 static char *fake_home(void **error) { return strdup(disk_root); }
 
 static const char *
@@ -772,12 +804,20 @@ show_container(const char *what, void *o, void *error)
 static void
 containermanager_disk(void)
 {
-	char base[] = "/tmp/cm_disk.XXXXXX", p[1200], cmd[2400];
+	char base[] = "/tmp/cm_disk.XXXXXX", p[1200];
 	if (!mkdtemp(base) || !realpath(base, disk_root)) return;
-	snprintf(cmd, sizeof(cmd), "cd %s; mkdir -p t/a/b t/empty Library/Containers/c1/Data/x Library/Containers/c2 Library/Containers/bad Library/Containers/.hidden;"
-	    " printf hello > t/a/f; chmod 640 t/a/f; ln t/a/f t/a/hard; ln -s a/f t/link; printf x > t/a/b/g; chmod 700 t/a/b;"
-	    " printf y > Library/Containers/c1/Data/x/y", disk_root);
-	system(cmd);
+	/* no shell: the test also runs in a root that has none */
+	static const char *const tree[] = { "t", "t/a", "t/a/b", "t/empty", "Library", "Library/Containers", "Library/Containers/c1",
+	    "Library/Containers/c1/Data", "Library/Containers/c1/Data/x", "Library/Containers/c2", "Library/Containers/bad", "Library/Containers/.hidden" };
+	umask(022);
+	for (size_t i = 0; i < sizeof(tree) / sizeof(tree[0]); i++) mkdir(in_disk(tree[i]), 0755);
+	put(in_disk("t/a/f"), "hello");
+	chmod(in_disk("t/a/f"), 0640);
+	link(strdup(in_disk("t/a/f")), in_disk("t/a/hard"));
+	symlink("a/f", in_disk("t/link"));
+	put(in_disk("t/a/b/g"), "x");
+	chmod(in_disk("t/a/b"), 0700);
+	put(in_disk("Library/Containers/c1/Data/x/y"), "y");
 	snprintf(p, sizeof(p), "%s/Library/Containers/c1", disk_root); write_container(p, "org.pearos.one", 2, 1);
 	snprintf(p, sizeof(p), "%s/Library/Containers/c2", disk_root); write_container(p, "org.pearos.two", 4, 2);
 
@@ -827,8 +867,15 @@ containermanager_disk(void)
 		printf(" = %d %d\n", ok, error);
 	}
 	/* deeper than the walk keeps buffers: the outer directories are read again */
-	snprintf(p, sizeof(p), "cd %s; d=deep; for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22; do mkdir -p $d/d; : > $d/a; : > $d/z; d=$d/d; done", disk_root);
-	system(p);
+	snprintf(p, sizeof(p), "%s/deep", disk_root);
+	mkdir(p, 0755);
+	for (int i = 0; i < 22; i++) {
+		size_t n = strlen(p);
+		strcpy(p + n, "/d"); mkdir(p, 0755);
+		strcpy(p + n, "/a"); put(p, "");
+		strcpy(p + n, "/z"); put(p, "");
+		strcpy(p + n, "/d");
+	}
 	snprintf(p, sizeof(p), "%s/deep", disk_root);
 	{
 		__block int nodes = 0, deepest = 0;
@@ -1007,8 +1054,7 @@ containermanager_disk(void)
 	}
 	((void (*)(void))sym("container_log_replication_disable"))();
 	((void (*)(uid_t))sym("container_log_replication_prune_for_uid"))(getuid());
-	snprintf(cmd, sizeof(cmd), "rm -rf %s", disk_root);
-	system(cmd);
+	remove_tree(disk_root);
 }
 
 static void
