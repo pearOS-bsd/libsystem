@@ -48,7 +48,7 @@ extern void dispatch_atfork_prepare(void) __attribute__((weak_import)), dispatch
 extern void xpc_atfork_prepare(void) __attribute__((weak_import)), xpc_atfork_parent(void) __attribute__((weak_import)), xpc_atfork_child(void) __attribute__((weak_import));
 
 /* the libraries of the initializer that are not open source (src/closed), weak for the same reason */
-extern void __sanitizers_init(const char *envp[]) __attribute__((weak_import));
+extern void _sanitizers_init(const char *envp[]) __attribute__((weak_import));
 extern void _libtrace_init(void) __attribute__((weak_import));
 extern void _libsecinit_initializer(void) __attribute__((weak_import));
 extern void _container_init(const char *envp[]) __attribute__((weak_import));
@@ -94,7 +94,7 @@ libSystem_initializer(int argc, const char *argv[], const char *envp[], const ch
 	_libc_initializer(&libc_funcs, envp, apple, vars);
 	__malloc_init(apple);
 	_dyld_initializer();
-	if (__sanitizers_init) __sanitizers_init(envp);
+	if (_sanitizers_init) _sanitizers_init(envp);
 	__pthread_late_init(envp, apple, vars);
 	if (libdispatch_init) libdispatch_init();	/* Apple's order: dispatch after libpthread's late init, then libxpc */
 	if (_libxpc_initializer) _libxpc_initializer();
