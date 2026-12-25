@@ -10,6 +10,7 @@
 #include "hpke.h"
 #include "vrf.h"
 #include "srp.h"
+#include "spake.h"
 
 static void hex(const char *tag, int rc, const void *p, size_t n)
 {
@@ -38,6 +39,7 @@ static uint8_t in[4096], out[8192], back[4096];
 #include "corecrypto_pk_hpke.h"
 #include "corecrypto_pk_vrf.h"
 #include "corecrypto_pk_srp.h"
+#include "corecrypto_pk_spake.h"
 
 int main(void)
 {
@@ -59,6 +61,7 @@ int main(void)
 	hpke();
 	vrf();
 	srp();
+	spake();
 	printf("end\n");
 	return 0;
 }
