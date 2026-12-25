@@ -24,7 +24,9 @@ void cchmac_init(const struct ccdigest_info *di, void *ctx, size_t key_len, cons
 
 void cchmac_update(const struct ccdigest_info *di, void *ctx, size_t len, const void *data) { ccdigest_update(di, ctx, len, data); }
 
-void cchmac_final(const struct ccdigest_info *di, void *ctx, unsigned char *mac)
+/* direct: the inner digest goes straight into the block buffer, as Apple's cchmac_final does.  For MD2, whose output fills its whole block, the final
+ * step then adds no padding block (not RFC 2104, but what macOS computes); macOS's PBKDF2 does add it.  Every other digest gives the same either way. */
+static void hmac_final(const struct ccdigest_info *di, void *ctx, unsigned char *mac, int direct)
 {
 	uint8_t inner[64];
 	const uint8_t *ostate = (const uint8_t *)ctx + ccdigest_di_size(di);
@@ -33,10 +35,16 @@ void cchmac_final(const struct ccdigest_info *di, void *ctx, unsigned char *mac)
 	memcpy(ccdigest_state(di, ctx), ostate, di->state_size);
 	ccdigest_num(di, ctx) = 0;
 	ccdigest_nbits(di, ctx) = di->block_size * 8;
-	ccdigest_update(di, ctx, di->output_size, inner);
+	if (direct) {
+		memcpy(ccdigest_data(di, ctx), inner, di->output_size);
+		ccdigest_num(di, ctx) = (uint32_t)di->output_size;
+	} else
+		ccdigest_update(di, ctx, di->output_size, inner);
 	di->final(di, ctx, mac);
 	cc_clear(sizeof inner, inner);
 }
+
+void cchmac_final(const struct ccdigest_info *di, void *ctx, unsigned char *mac) { hmac_final(di, ctx, mac, 1); }
 
 void cchmac(const struct ccdigest_info *di, size_t key_len, const void *key, size_t data_len, const void *data, unsigned char *mac)
 {
@@ -60,12 +68,12 @@ int ccpbkdf2_hmac(const struct ccdigest_info *di, size_t pw_len, const void *pw,
 		memcpy(ctx, base, size);
 		cchmac_update(di, ctx, salt_len, salt);
 		cchmac_update(di, ctx, 4, ctr);
-		cchmac_final(di, ctx, u);
+		hmac_final(di, ctx, u, 0);
 		memcpy(t, u, h);
 		for (size_t j = 1; j < iterations; j++) {
 			memcpy(ctx, base, size);
 			cchmac_update(di, ctx, h, u);
-			cchmac_final(di, ctx, u);
+			hmac_final(di, ctx, u, 0);
 			for (size_t k = 0; k < h; k++) t[k] ^= u[k];
 		}
 		size_t n = dk_len < h ? dk_len : h;

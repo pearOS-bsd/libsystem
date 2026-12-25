@@ -36,7 +36,8 @@ for n in libcorecrypto libmacho libsystem_collections libquarantine libcopyfile 
 	[ -z "$NAMES" ] || case " $NAMES " in *" $n "*) ;; *) continue;; esac
 	case $n in
 	libcorecrypto) O=$R/upstream/openbsd-crypto; U=$R/upstream/bearssl; S0=$R/src/corecrypto
-		build libcorecrypto 1 "-I$S0 -I$S0/shim -I$U/inc -I$U/src -DBR_USE_GETENTROPY=0" $S0/*.c $O/blf.c $O/cast.c $(for f in $(sh $S0/build.sh --bearssl); do echo $U/src/$f.c; done) ;;
+		sh $R/src/commoncrypto/openssl.sh $W "$CC" "$CFL" $AR /usr/local/llvm21/bin/llvm-ranlib || exit 1
+		LD_EXTRA=$W/openssl/libcrypto.a build libcorecrypto 1 "-I$S0 -I$S0/shim -I$U/inc -I$U/src -I$W/openssl/include -DBR_USE_GETENTROPY=0" $S0/*.c $O/blf.c $O/cast.c $(for f in $(sh $S0/build.sh --bearssl); do echo $U/src/$f.c; done) ;;
 	libmacho) build libmacho 1010 "-idirafter $W/cctools/include" $W/cctools/libmacho/arch.c $W/cctools/libmacho/getsecbyname.c $W/cctools/libmacho/getsegbyname.c $W/cctools/libmacho/slot_name.c $W/cctools/libmacho/swap.c $W/cctools/libmacho/get_end.c $W/cctools/libmacho/i386_swap.c ;;
 	libcopyfile) build libcopyfile 223 "-I$R/src/libsystem/include -I$W/copyfile -I$W/Libinfo/membership.subproj -I$W/libsystem-obj/inc -I$B/inc" $W/copyfile/copyfile.c $W/copyfile/xattr_flags.c ;;
 	libremovefile) U=$R/upstream/removefile; build libremovefile 85 "-D__DARWIN_NON_CANCELABLE=1 -I$R/src/libsystem/include -I$R/src/copyfile-removefile/shim -idirafter $X/bsd -I$B/inc -I$U" $U/removefile.c $U/removefile_random.c $U/removefile_rename_unlink.c $U/removefile_sunlink.c $U/removefile_tree_walker.c ;;
@@ -45,7 +46,7 @@ for n in libcorecrypto libmacho libsystem_collections libquarantine libcopyfile 
 		[ -d $CCR ] || git clone -q --depth 1 https://github.com/apple-oss-distributions/CommonCrypto $CCR || exit 1
 		rm -rf $B/cc-inc; mkdir -p $B/cc-inc/CommonCrypto $B/cc-inc/CommonNumerics
 		cp $CCR/include/*.h $CCR/include/Private/*.h $B/cc-inc/CommonCrypto/; cp $CCR/include/Private/CommonNumerics.h $CCR/include/Private/CommonCRC.h $CCR/include/Private/CommonBaseXX.h $B/cc-inc/CommonNumerics/
-		sh $R/src/commoncrypto/openssl.sh $W "$CC" "$CFL -DOPENSSL_NO_APPLE_CRYPTO_RANDOM" $AR /usr/local/llvm21/bin/llvm-ranlib || exit 1
+		sh $R/src/commoncrypto/openssl.sh $W "$CC" "$CFL" $AR /usr/local/llvm21/bin/llvm-ranlib || exit 1
 		LD_EXTRA=$W/openssl/libcrypto.a build libcommonCrypto 600 "-I$B/cc-inc -I$W/openssl/include -I$R/src/commoncrypto/shim-cn -I$CCR/libcn -idirafter $CCR/lib -I$R/src/commoncrypto/shim -I$D/src/include/shim -I$S3 -I$W/libplatform/private -Wno-implicit-function-declaration" $R/src/commoncrypto/*.c $CCR/libcn/*.c $R/upstream/freebsd-md/md4c.c $R/upstream/freebsd-md/md5c.c $S3/sha1.c $S3/sha256c.c $S3/sha512c.c ;;
 	libsystem_notify) sh $R/tools/notify.sh $D $W $OUT || echo "libsystem_notify: not built" ;;
 	libsystem_dnssd) M=$W/mDNSResponder/mDNSShared; build libsystem_dnssd 2881 "-I$M -I$W/mDNSResponder/mDNSCore -I$W/mDNSResponder/mDNSMacOSX -DMDNS_NO_STRICT=1 -DMDNS_DEBUGMSGS=0" $M/dnssd_clientstub.c $M/dnssd_clientlib.c $M/dnssd_errstring.c $M/dnssd_ipc.c ;;
@@ -75,5 +76,6 @@ for n in libcorecrypto libmacho libsystem_collections libquarantine libcopyfile 
 		build libsystem_configuration 1405 "-fblocks -I$S/libSystemConfiguration -I$S/dnsinfo -I$S/nwi -I$S/config-agent-info -I$S/Plugins/IPMonitor -I$R/src/configuration/shim -include $R/src/configuration/shim/xpc_more.h -I$B/inc -idirafter $W/libsystem-obj/inc -I$R/src/libsystem/include -idirafter $X/bsd -idirafter $X/libkern -idirafter $X/osfmk" $S/libSystemConfiguration/libSystemConfiguration_client.c $S/dnsinfo/dnsinfo_copy.c $S/nwi/network_information.c $S/config-agent-info/config_agent_info.c ;;
 	libsystem_trace) build libsystem_trace 1861 "-fblocks -fobjc-runtime=macosx -I$R/src/closed/trace" $R/src/closed/trace/*.c $R/src/closed/trace/*.m ;;
 	esac
+	LD_EXTRA=
 done
 cp $B/missing.txt $OUT/small-libs-missing.txt

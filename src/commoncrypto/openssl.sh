@@ -13,7 +13,7 @@ got=$( (command -v sha256sum >/dev/null && sha256sum $T || shasum -a 256 $T) | c
 [ "$got" = $SUM ] || { echo "openssl-$V.tar.gz: checksum $got, expected $SUM"; rm -f $T; exit 1; }
 rm -rf $S; mkdir -p $S; tar -xzf $T -C $S --strip-components 1 || exit 1
 cd $S || exit 1
-OPT="darwin64-x86_64-cc no-asm no-shared no-apps no-tests no-docs no-engine no-dso no-module no-async enable-md2 --prefix=/usr --openssldir=/private/etc/ssl"
+OPT="-DOPENSSL_NO_APPLE_CRYPTO_RANDOM darwin64-x86_64-cc no-asm no-shared no-apps no-tests no-docs no-engine no-dso no-module no-async enable-md2 --prefix=/usr --openssldir=/private/etc/ssl"
 if [ -n "$2" ]; then
 	CC="$2" CFLAGS="$3" AR="$4" RANLIB="$5" perl Configure $OPT > configure.log 2>&1 || { tail -20 configure.log; exit 1; }
 else

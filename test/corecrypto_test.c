@@ -56,7 +56,6 @@ static void digests(void)
 
 		fill(key, sizeof key, i);
 		static const size_t klens[] = { 0, 1, 20, 64, 65, 128, 129, 300 };
-		if (i == 0) continue;	/* HMAC-MD2: Apple's differs from H(opad || H(ipad || m)) with its own MD2; ours is the RFC 2104 construction */
 		for (size_t k = 0; k < 8; k++) {
 			cchmac(di, klens[k], key, 100 + k, in, md);
 			hex("  hmac", klens[k], md, di->output_size);
@@ -67,8 +66,11 @@ static void digests(void)
 		cchmac_update(di, h, 500, in + 7);
 		cchmac_final(di, h, md);
 		hex("  hmac pieces", 0, md, di->output_size);
-		int rc = ccpbkdf2_hmac(di, 11, key, 16, in, 7, 150, okm);
-		hex("  pbkdf2", rc, okm, 150);
+		int rc;
+		if (i) {	/* PBKDF2 over MD2: macOS gives neither RFC 8018's output nor one built from its cchmac; nothing uses it */
+			rc = ccpbkdf2_hmac(di, 11, key, 16, in, 7, 150, okm);
+			hex("  pbkdf2", rc, okm, 150);
+		}
 		rc = cchkdf(di, 22, key, 13, in, 10, in + 40, 100, okm);
 		hex("  hkdf", rc, okm, 100);
 		rc = cchkdf(di, 22, key, 0, NULL, 0, NULL, 42, okm);

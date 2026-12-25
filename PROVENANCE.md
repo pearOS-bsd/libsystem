@@ -49,7 +49,7 @@ Pristine copies (Xcode projects kept, files over 1 MB and `*.plist` left out).  
 
 | what | from | licence | use |
 |---|---|---|---|
-| OpenSSL 3.5.4 `libcrypto` | release tarball, checked by SHA-256 (`src/commoncrypto/openssl.sh`) | Apache-2.0 | unmodified, linked statically into `libcommonCrypto`: the ciphers, public keys and big numbers under our `CC*` calls |
+| OpenSSL 3.5.4 `libcrypto` | release tarball, checked by SHA-256 (`src/commoncrypto/openssl.sh`) | Apache-2.0 | unmodified, linked statically into `libcommonCrypto` and `libcorecrypto`: the ciphers, public keys and big numbers under our `CC*` calls |
 | CommonCrypto `libcn` and headers | apple-oss-distributions/CommonCrypto | APSL-2.0 (file headers) | `libcn/*.c` (CRC, base encoders) compiled unmodified into `libcommonCrypto`; the headers type-check our code |
 | configd (`tools/small-libs.sh`) | apple-oss-distributions/configd configd-1405.100.8 | APSL-2.0 | unmodified client sources compiled into `libsystem_configuration` (36 of 36 names); `src/configuration/shim` is ours |
 
