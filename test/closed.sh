@@ -1,0 +1,21 @@
+#!/bin/sh
+# SPDX-License-Identifier: BSD-2-Clause
+# On a Mac: builds our closed libraries under other install names, runs test/closed_test.c with Apple's library and
+# with ours and compares the output.      sh test/closed.sh OUT [NAME...]
+R=$(cd "$(dirname "$0")/.." && pwd); mkdir -p "$1"; OUT=$(cd "$1" && pwd); shift
+CC=${CC:-cc}; A="-arch x86_64"
+NAMES=${*:-featureflags secinit sanitizers coreservices}
+$CC $A -w -fblocks -o $OUT/closed_test $R/test/closed_test.c || exit 1
+bad=0
+for n in $NAMES; do
+	src=$R/src/closed/$n
+	$CC $A -w -fblocks -dynamiclib -undefined dynamic_lookup -I$R/src/closed/include -I$src -install_name $OUT/ours_$n.dylib -o $OUT/ours_$n.dylib $src/*.c || { bad=1; continue; }
+	$OUT/closed_test $n /usr/lib/system/libsystem_$n.dylib > $OUT/$n.apple 2>&1; a=$?
+	$OUT/closed_test $n $OUT/ours_$n.dylib > $OUT/$n.ours 2>&1; o=$?
+	if cmp -s $OUT/$n.apple $OUT/$n.ours && [ $a = $o ]; then
+		echo "$n: the same $(wc -l < $OUT/$n.apple | tr -d ' ') lines (status $a)"
+	else
+		echo "$n: DIFFERENT (status $a / $o)"; diff $OUT/$n.apple $OUT/$n.ours | head -60; bad=1
+	fi
+done
+exit $bad

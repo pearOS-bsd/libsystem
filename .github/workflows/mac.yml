@@ -2,9 +2,21 @@ name: in place of Apple's (macOS)
 # builds our libraries on a Mac and runs the same test binary with Apple's and with ours (DYLD_LIBRARY_PATH)
 on:
   push:
-    paths: ['src/libclosure/**', 'src/libm/**', 'src/libmalloc/**', 'test/malloc_test.c', 'src/libinfo/**', 'test/libinfo_test.c', 'src/libsystem/include/**', 'tools/build-m.sh', 'test/libm_test.c', 'test/ulpdiff.py', 'src/libiconv/**', 'src/libresolv/**', 'upstream/libiconv/**', 'upstream/libresolv/**', 'exports/**', 'src/libcopyfile/**', 'src/libmacho/**', 'src/libdnssd/**', 'test/copyfile_test.c', 'test/macho_test.c', 'test/dnssd_test.c', 'src/commoncrypto/**', 'test/commoncrypto_test.c', 'upstream/freebsd-md/**', '.github/workflows/mac.yml']
+    paths: ['src/libclosure/**', 'src/libm/**', 'src/libmalloc/**', 'test/malloc_test.c', 'src/libinfo/**', 'test/libinfo_test.c', 'src/libsystem/include/**', 'tools/build-m.sh', 'test/libm_test.c', 'test/ulpdiff.py', 'src/libiconv/**', 'src/libresolv/**', 'upstream/libiconv/**', 'upstream/libresolv/**', 'exports/**', 'src/libcopyfile/**', 'src/libmacho/**', 'src/libdnssd/**', 'test/copyfile_test.c', 'test/macho_test.c', 'test/dnssd_test.c', 'src/closed/**', 'test/closed_test.c', 'test/closed.sh', 'src/commoncrypto/**', 'test/commoncrypto_test.c', 'upstream/freebsd-md/**', '.github/workflows/mac.yml']
   workflow_dispatch:
 jobs:
+  closed:
+    # the closed libraries of /usr/lib/system we wrote from their behaviour, compared with the system's
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: differential test
+        run: sh test/closed.sh "$RUNNER_TEMP/out"
   libiconv:
     # macOS 26 only: the libiconv source is that release's (libiconv-115); macOS 15's library converts UTF-7 and //TRANSLIT differently
     runs-on: macos-26-intel

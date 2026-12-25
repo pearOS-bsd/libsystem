@@ -2,8 +2,9 @@
  * SPDX-License-Identifier: BSD-2-Clause
  * The initializer of our libSystem.B.dylib.  dyld runs it before any other; the order of the calls is the one of Apple's
  * Libsystem/init.c (apple-oss-distributions/Libsystem, read for the order, not copied).  libdispatch_init and _libxpc_initializer run when
- * libdispatch and libxpc are re-exported (tools/umbrella.sh).  Not started yet: _libtrace_init, __libdarwin_init,
- * the sanitizers and __malloc_late_init.
+ * libdispatch and libxpc are re-exported (tools/umbrella.sh), as are the sanitizers, libsystem_trace,
+ * libsystem_secinit, libsystem_containermanager and libsystem_darwin when they are there.  Not started yet:
+ * __malloc_late_init.
  */
 #include <stddef.h>
 #include <stdlib.h>
@@ -46,6 +47,13 @@ extern void _libxpc_initializer(void) __attribute__((weak_import));
 extern void dispatch_atfork_prepare(void) __attribute__((weak_import)), dispatch_atfork_parent(void) __attribute__((weak_import)), dispatch_atfork_child(void) __attribute__((weak_import));
 extern void xpc_atfork_prepare(void) __attribute__((weak_import)), xpc_atfork_parent(void) __attribute__((weak_import)), xpc_atfork_child(void) __attribute__((weak_import));
 
+/* the libraries of the initializer that are not open source (src/closed), weak for the same reason */
+extern void __sanitizers_init(const char *envp[]) __attribute__((weak_import));
+extern void _libtrace_init(void) __attribute__((weak_import));
+extern void _libsecinit_initializer(void) __attribute__((weak_import));
+extern void _container_init(const char *envp[]) __attribute__((weak_import));
+extern void __libdarwin_init(const char *envp[], const char *apple[], const struct ProgramVars *) __attribute__((weak_import));
+
 static void atfork_prepare(unsigned int flags, ...)
 {
 	(void)flags;
@@ -86,7 +94,12 @@ libSystem_initializer(int argc, const char *argv[], const char *envp[], const ch
 	_libc_initializer(&libc_funcs, envp, apple, vars);
 	__malloc_init(apple);
 	_dyld_initializer();
+	if (__sanitizers_init) __sanitizers_init(envp);
 	__pthread_late_init(envp, apple, vars);
 	if (libdispatch_init) libdispatch_init();	/* Apple's order: dispatch after libpthread's late init, then libxpc */
 	if (_libxpc_initializer) _libxpc_initializer();
+	if (_libtrace_init) _libtrace_init();
+	if (_libsecinit_initializer) _libsecinit_initializer();
+	if (_container_init) _container_init(envp);
+	if (__libdarwin_init) __libdarwin_init(envp, apple, vars);
 }
