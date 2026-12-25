@@ -17,3 +17,17 @@ int rootless_restricted_environment(void)
 	int failed = csops(0, 0 /* CS_OPS_STATUS */, &flags, sizeof flags) != 0;
 	return (failed ? -1 : 0) | (flags >> 3 & 1);
 }
+
+/* The one extension call secinit needs (macOS 26.7.2): the token goes to the kernel's policy, which answers a handle; -1 when it refuses.  "invalid" is handle 0. */
+#include <stdint.h>
+#include <string.h>
+extern int __sandbox_ms(const char *policy, int call, void *arg);
+int64_t sandbox_extension_consume(const char *token)
+{
+	int64_t handle = 0;
+
+	if (strcmp(token, "invalid") == 0)
+		return 0;
+	struct { const char *token; uint64_t size; int64_t *handle; } a = { token, strlen(token) + 1, &handle };
+	return __sandbox_ms("Sandbox", 6, &a) != 0 ? -1 : handle;
+}
