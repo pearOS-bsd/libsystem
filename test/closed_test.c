@@ -633,6 +633,51 @@ containermanager_forms(void *writer, void *reader, const char *label)
 	}
 }
 
+/* a perfect hash made by one library and read by the other: the seeds are random, so what is compared is its shape and that the indexes are unique */
+static void
+containermanager_phash(void *writer, void *reader, const char *label)
+{
+	void *(*create)(const uint64_t *, uint32_t, uint64_t) = dlsym(writer, "container_perfect_hash_create");
+	size_t (*out)(const void *, void *, size_t) = dlsym(writer, "container_perfect_hash_copyout_external_bytes");
+	void (*destroy)(void *) = dlsym(writer, "container_perfect_hash_destroy");
+	void *(*in)(const void *, size_t, int) = dlsym(reader, "container_perfect_hash_create_from_external_bytes");
+	uint32_t (*index_of)(const void *, uint64_t) = dlsym(reader, "container_perfect_hash_index_of");
+	uint32_t (*count)(const void *) = dlsym(reader, "container_perfect_hash_count");
+	uint32_t (*indexes)(const void *) = dlsym(reader, "container_perfect_hash_num_indexes");
+	static const uint32_t sizes[] = { 2, 3, 5, 24, 25, 40, 100, 257, 1000, 5000, 60000 };
+	static uint64_t keys[60000];
+	static unsigned char bytes[1 << 17], seen[80000];
+
+	printf("%s perfect hash\n", label);
+	for (uint32_t i = 0; i < 60000; i++)
+		keys[i] = (i + 1) * 0x9e3779b97f4a7c15ULL;
+	for (uint64_t kind = 0; kind <= 5; kind++)
+		for (size_t s = 0; s < sizeof(sizes) / sizeof(sizes[0]); s++) {
+			uint32_t n = sizes[s], bad = 0;
+			void *h = create(keys, n, kind), *r;
+			size_t length;
+
+			if (h == NULL) {
+				printf("%llu %u none\n", (unsigned long long)kind, n);
+				continue;
+			}
+			length = out(h, NULL, 0);
+			out(h, bytes, sizeof(bytes));
+			r = in(bytes, length, 0);
+			memset(seen, 0, sizeof(seen));
+			for (uint32_t i = 0; i < n; i++) {
+				uint32_t x = index_of(r, keys[i]);
+				if (x >= indexes(r) || seen[x]++) bad++;
+			}
+			printf("%llu %u: size %zu head", (unsigned long long)kind, n, length);
+			for (int i = 0; i < 16; i++) printf(" %02x", bytes[i]);
+			printf(" count %u indexes %u bad %u\n", count(r), indexes(r), bad);
+			destroy(h);
+		}
+	keys[7] = keys[3];
+	printf("duplicate %s\n", create(keys, 40, 0) == NULL ? "none" : "made");
+}
+
 static void
 containermanager(void)
 {
@@ -693,6 +738,8 @@ containermanager(void)
 	strcpy(path, "/a"); component(path, "/b", sizeof(path)); component(path, "c/", sizeof(path)); printf("%s\n", path);
 	containermanager_forms(lib, apple, "written by it, read by Apple:");
 	containermanager_forms(apple, lib, "written by Apple, read by it:");
+	containermanager_phash(lib, apple, "written by it, read by Apple:");
+	containermanager_phash(apple, lib, "written by Apple, read by it:");
 
 	/* the daemon */
 	for (uint64_t c = 0; c < 16; c++) {
