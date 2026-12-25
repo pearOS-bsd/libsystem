@@ -13,13 +13,14 @@ $CC $A -w -fblocks -o $OUT/symptoms_test $R/test/symptoms_test.c || exit 1
 codesign -s - -f -i org.pearos.closed-test $OUT/symptoms_test 2>/dev/null
 $CC $A -w -fblocks -o $OUT/networkextension_test $R/test/networkextension_test.c || exit 1
 codesign -s - -f -i org.pearos.closed-test $OUT/networkextension_test 2>/dev/null
+$CC $A -w -fblocks -dynamiclib -o $OUT/networkextension_interpose.dylib $R/test/networkextension_interpose.c || exit 1
 bad=0
 for n in $NAMES; do
 	src=$R/src/closed/$n
 	apple=libsystem_$n; [ $n != quarantine ] || apple=libquarantine; [ $n != keymgr ] || apple=libkeymgr; [ $n != cache ] || apple=libcache
 	$CC $A -w -fblocks -dynamiclib -undefined dynamic_lookup -I$R/src/closed/include -I$src -install_name $OUT/ours_$n.dylib -o $OUT/ours_$n.dylib $src/*.c || { bad=1; continue; }
 	ins=; t=$OUT/closed_test; [ $n != symptoms ] || { ins=$OUT/symptoms_interpose.dylib; t=$OUT/symptoms_test; }
-	sec=$n; [ $n != networkextension ] || { t=$OUT/networkextension_test; sec=all; }
+	sec=$n; [ $n != networkextension ] || { ins=$OUT/networkextension_interpose.dylib; t=$OUT/networkextension_test; sec=all; }
 	DYLD_INSERT_LIBRARIES=$ins $t $sec /usr/lib/system/$apple.dylib > $OUT/$n.apple 2>&1; a=$?
 	DYLD_INSERT_LIBRARIES=$ins $t $sec $OUT/ours_$n.dylib > $OUT/$n.ours 2>&1; o=$?
 	if cmp -s $OUT/$n.apple $OUT/$n.ours && [ $a = $o ]; then

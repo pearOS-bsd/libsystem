@@ -6,6 +6,7 @@
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <netinet/in.h>
+#include <dispatch/dispatch.h>
 #include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -15,6 +16,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <xpc/xpc.h>
 
 static void *lib;
 
@@ -314,6 +316,226 @@ data(void)
 	}
 }
 
+/* ---- the requests to the daemons: networkextension_interpose.c prints and answers them ---- */
+
+static int mode;
+static void (*print_object)(xpc_object_t);
+
+static xpc_object_t
+reply_to(xpc_object_t request)
+{
+	if (mode == 0)
+		return NULL;
+	if (mode == 1)
+		return xpc_string_create("not a dictionary");
+	xpc_object_t r = xpc_dictionary_create(NULL, NULL, 0), data = NULL;
+	xpc_dictionary_set_int64(r, "result-code", mode == 3 || mode == 4 ? 7 : 0);
+	if (mode == 4 || mode == 5) {
+		data = xpc_array_create(NULL, 0);
+		xpc_array_set_string(data, XPC_ARRAY_APPEND, "one");
+	} else if (mode == 6)
+		data = xpc_string_create("text");
+	else if (mode == 7) {
+		data = xpc_dictionary_create(NULL, NULL, 0);
+		xpc_object_t domains = xpc_array_create(NULL, 0);
+		xpc_array_set_string(domains, XPC_ARRAY_APPEND, "tracker.example");
+		xpc_dictionary_set_value(data, "app-tracker-domains", domains);
+		xpc_dictionary_set_string(data, "relay-identity-xpc-endpoint", "endpoint");
+		xpc_dictionary_set_string(data, "relay-certificate-data", "certificate");
+		xpc_dictionary_set_value(data, "cache-app-uuid", domains);
+	} else if (mode == 8)
+		data = xpc_data_create("bytes", 5);
+	else if (mode == 9)
+		data = xpc_fd_create(1);
+	if (data != NULL)
+		xpc_dictionary_set_value(r, "result-data", data);
+	return r;
+}
+
+static void
+show(const char *what, xpc_object_t o)
+{
+	printf("%s ", what);
+	print_object(o);
+	printf("\n");
+}
+
+static void
+show_fd(const char *what, int fd)
+{
+	printf("%s %d\n", what, fd < 0 ? fd : fd > 2);
+	if (fd > 2)
+		close(fd);
+}
+
+#define N(ret, name, ...)	ret (*name)(__VA_ARGS__) = sym("NEHelper" #name)
+#define SHOW_INT(call)		printf(#call " %lld\n", (long long)(call))
+
+static void
+helper(void)
+{
+	void (*set_reply)(xpc_object_t (*)(xpc_object_t)) = dlsym(RTLD_DEFAULT, "ne_test_set_reply");
+	print_object = dlsym(RTLD_DEFAULT, "ne_test_print");
+	if (set_reply == NULL) {
+		printf("no interposer\n");
+		return;
+	}
+	set_reply(reply_to);
+
+	N(void, Init, void);
+	N(int, CacheSetRoutes, const char *, xpc_object_t);
+	N(int, CacheSetDomainDictionaries, const char *, const char *, xpc_object_t);
+	N(int, CacheAddRedirectedAddress, const char *, const void *);
+	N(int, CacheClearRedirectedAddresses, const char *);
+	N(void, CacheClearUUIDs, void);
+	N(void, CacheClearUUIDsForBundleID, const char *);
+	N(int, CacheSetMatchDomains, const char *, xpc_object_t);
+	N(void, CachePopulateUUIDsForConfiguration, const unsigned char *, unsigned);
+	N(int, SettingsSetBool, const char *, bool);
+	N(int, SettingsSetNumber, const char *, int64_t);
+	N(int, SettingsSetArray, const char *, xpc_object_t);
+	N(int, SettingsRemove, const char *);
+	N(int, GetPFKeySocket, void);
+	N(int, GetIKESocket, const void *, const void *, const char *, int);
+	N(int, GetIKESocketWithResult, const void *, const void *, const char *, int, int *);
+	N(int, GetKernelControlSocket, const char *);
+	N(int, GetKernelControlSocketExtended, const char *, xpc_object_t);
+	N(int, GetNECPSessionFD, void);
+	N(int, GetRawSocket, int, int);
+	N(xpc_object_t, InterfaceCreate, const char *, uint64_t, uint64_t);
+	N(int, InterfaceDestroy, const char *);
+	N(int, InterfaceSetAddress, const char *, const void *, const void *);
+	N(int, InterfaceSetAddressWithLifetime, const char *, const void *, const void *, const void *);
+	N(int, InterfaceRemoveAddress, const char *, const void *);
+	N(int, InterfaceSetMTU, const char *, int);
+	N(int, InterfaceSetDelegate, const char *, uint64_t, const char *);
+	N(int, InterfaceSetOption, int, int, const void *, size_t);
+	N(int, InterfaceSetDescription, const char *, uint64_t, const char *);
+	N(xpc_object_t, CopyAggregatePathRules, void);
+	N(xpc_object_t, CopyPerAppDomains, const char *, bool);
+	N(xpc_object_t, HandleConfigurationsChangedBySC, xpc_object_t);
+	N(bool, VPNSetEnabled, const unsigned char *, bool);
+	N(bool, VPNConfigurationExists, const char *, bool);
+	N(xpc_object_t, CopyAppInfo, int, const char *);
+	N(xpc_object_t, CopyCurrentNetworkInfo, const char *);
+	N(bool, CopyCurrentNetworkAsync, dispatch_queue_t, void (^)(bool, int64_t, xpc_object_t));
+	N(void, SendRequest, xpc_object_t, dispatch_queue_t, void (^)(bool, int64_t, xpc_object_t));
+	N(xpc_object_t, GetAppTrackerDomains, const char *);
+	N(xpc_object_t, CopyResponse, xpc_object_t);
+	N(xpc_object_t, CopyXPCEndpointForIdentityProxy, const unsigned char *, const void *, size_t);
+	N(xpc_object_t, CopyXPCEndpointForIdentityProxyExtended, const unsigned char *, const void *, size_t,
+	    const char *, xpc_object_t);
+	N(xpc_object_t, CopyDataForCertificate, const unsigned char *, const void *, size_t);
+
+	struct sockaddr_in a = { sizeof(a), AF_INET, 80, { 0x0100007f } }, m = { sizeof(m), AF_INET, 0, { 0xffffff } };
+	static const unsigned char id[16] = { 1, 2, 3 }, zero[16];
+	static const char lifetime[24] = "lifetime";
+	xpc_object_t strings = xpc_array_create(NULL, 0), empty = xpc_array_create(NULL, 0);
+	xpc_object_t options = xpc_dictionary_create(NULL, NULL, 0);
+	xpc_array_set_string(strings, XPC_ARRAY_APPEND, "example.com");
+	xpc_dictionary_set_bool(options, "option", true);
+	dispatch_queue_t queue = dispatch_queue_create("test", NULL);
+	dispatch_semaphore_t done = dispatch_semaphore_create(0);
+	void (^handler)(bool, int64_t, xpc_object_t) = ^(bool ok, int64_t code, xpc_object_t data) {
+		printf(" handler %d %lld ", ok, code);
+		print_object(data);
+		printf("\n");
+		dispatch_semaphore_signal(done);
+	};
+
+	for (mode = 0; mode < 10; mode++) {
+		int error = -5;
+		printf("== mode %d\n", mode);
+		Init();
+		SHOW_INT(CacheSetRoutes("service", strings));
+		SHOW_INT(CacheSetDomainDictionaries("service", "en0", strings));
+		SHOW_INT(CacheSetDomainDictionaries("service", NULL, strings));
+		SHOW_INT(CacheAddRedirectedAddress("en0", &a));
+		SHOW_INT(CacheAddRedirectedAddress(NULL, &a));
+		SHOW_INT(CacheClearRedirectedAddresses("en0"));
+		SHOW_INT(CacheClearRedirectedAddresses(NULL));
+		CacheClearUUIDs();
+		CacheClearUUIDsForBundleID("org.example.app");
+		SHOW_INT(CacheSetMatchDomains("service", strings));
+		/* macOS traps here without a dictionary reply */
+		if (mode > 1)
+			CachePopulateUUIDsForConfiguration(id, 501);
+		SHOW_INT(SettingsSetBool("name", true));
+		SHOW_INT(SettingsSetNumber("name", -3));
+		SHOW_INT(SettingsSetArray("name", strings));
+		SHOW_INT(SettingsSetArray("CriticalDomains", strings));
+		SHOW_INT(SettingsSetArray("name", NULL));
+		SHOW_INT(SettingsSetArray("name", options));
+		SHOW_INT(SettingsSetArray("", strings));
+		SHOW_INT(SettingsRemove("name"));
+		SHOW_INT(SettingsRemove(""));
+		show_fd("pfkey", GetPFKeySocket());
+		show_fd("ike", GetIKESocket(&a, &m, "en0", 42));
+		show_fd("ike", GetIKESocketWithResult(&a, &m, NULL, 0, &error));
+		printf("error %d\n", error);
+		error = -5;
+		show_fd("ike", GetIKESocketWithResult(NULL, &m, NULL, 0, &error));
+		printf("error %d\n", error);
+		show_fd("control", GetKernelControlSocket("com.example.control"));
+		show_fd("control", GetKernelControlSocketExtended("com.example.control", options));
+		show_fd("control", GetKernelControlSocketExtended(NULL, options));
+		show_fd("necp", GetNECPSessionFD());
+		show_fd("raw", GetRawSocket(AF_INET, 1));
+		show("create", InterfaceCreate("utun", 1, 2));
+		show("create", InterfaceCreate(NULL, 1, 2));
+		SHOW_INT(InterfaceDestroy("utun0"));
+		SHOW_INT(InterfaceDestroy(NULL));
+		SHOW_INT(InterfaceSetAddress("utun0", &a, &m));
+		SHOW_INT(InterfaceSetAddress("utun0", &a, NULL));
+		SHOW_INT(InterfaceSetAddress("utun0", NULL, &m));
+		SHOW_INT(InterfaceSetAddressWithLifetime("utun0", &a, &m, lifetime));
+		SHOW_INT(InterfaceRemoveAddress("utun0", &a));
+		SHOW_INT(InterfaceRemoveAddress("utun0", NULL));
+		SHOW_INT(InterfaceSetMTU("utun0", 1400));
+		SHOW_INT(InterfaceSetMTU(NULL, 1400));
+		SHOW_INT(InterfaceSetDelegate("utun0", 2, "en0"));
+		SHOW_INT(InterfaceSetDelegate("utun0", 2, NULL));
+		SHOW_INT(InterfaceSetOption(1, 3, "abc", 3));
+		SHOW_INT(InterfaceSetOption(1, 3, NULL, 3));
+		SHOW_INT(InterfaceSetOption(-1, 3, "abc", 3));
+		SHOW_INT(InterfaceSetDescription("utun0", 1, "a tunnel"));
+		SHOW_INT(InterfaceSetDescription("utun0", 1, NULL));
+		show("rules", CopyAggregatePathRules());
+		show("domains", CopyPerAppDomains("com.apple.mail", true));
+		show("domains", CopyPerAppDomains("com.apple.Safari", false));
+		show("domains", CopyPerAppDomains("com.apple.mailx", true));
+		show("domains", CopyPerAppDomains(NULL, true));
+		show("changed", HandleConfigurationsChangedBySC(strings));
+		show("changed", HandleConfigurationsChangedBySC(empty));
+		show("changed", HandleConfigurationsChangedBySC(NULL));
+		SHOW_INT(VPNSetEnabled(id, true));
+		SHOW_INT(VPNConfigurationExists("org.example.app", true));
+		SHOW_INT(VPNConfigurationExists(NULL, false));
+		show("app", CopyAppInfo(1, "org.example.app"));
+		show("wifi", CopyCurrentNetworkInfo("en0"));
+		bool sent = CopyCurrentNetworkAsync(queue, handler);
+		dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 5000000000ull));
+		SHOW_INT(sent);
+		for (int c = 0; c < 17; c += c == 1 ? 13 : 1) {
+			xpc_object_t r = xpc_dictionary_create(NULL, NULL, 0);
+			xpc_dictionary_set_uint64(r, "delegate-class-id", c);
+			SendRequest(r, queue, handler);
+			dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 5000000000ull));
+			show("response", CopyResponse(r));
+		}
+		show("response", CopyResponse(NULL));
+		show("tracker", GetAppTrackerDomains("org.example.app"));
+		show("tracker", GetAppTrackerDomains(NULL));
+		show("endpoint", CopyXPCEndpointForIdentityProxy(id, "ref", 3));
+		show("endpoint", CopyXPCEndpointForIdentityProxyExtended(id, "ref", 3, "example.com", options));
+		show("endpoint", CopyXPCEndpointForIdentityProxyExtended(id, "ref", 3, "", NULL));
+		show("endpoint", CopyXPCEndpointForIdentityProxy(zero, "ref", 3));
+		show("endpoint", CopyXPCEndpointForIdentityProxy(id, NULL, 3));
+		show("certificate", CopyDataForCertificate(id, "ref", 3));
+		show("certificate", CopyDataForCertificate(id, "ref", 0));
+	}
+}
+
 int
 main(int argc, char **argv)
 {
@@ -326,7 +548,7 @@ main(int argc, char **argv)
 		const char *name;
 		void (*run)(void);
 	} sections[] = { { "trie", trie }, { "simple", simple }, { "sockets", sockets },
-	    { "data", data } };
+	    { "data", data }, { "helper", helper } };
 	for (size_t i = 0; i < sizeof(sections) / sizeof(sections[0]); i++)
 		if (strcmp(argv[1], "all") == 0 || strcmp(argv[1], sections[i].name) == 0)
 			sections[i].run();

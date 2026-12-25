@@ -3,12 +3,10 @@
 #ifndef PEAR_NE_H
 #define PEAR_NE_H
 #include <dispatch/dispatch.h>
-#include <xpc/xpc.h>
+#include "ne_xpc.h"
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
-
-xpc_object_t xpc_create_from_plist(const void *, size_t);
 
 struct ne_notify {
 	int token;
@@ -16,6 +14,10 @@ struct ne_notify {
 };
 #define NE_NOTIFY	{ -1, 0 }
 uint64_t ne_notify_state(struct ne_notify *, const char *);
+
+xpc_connection_t nehelper_copy_connection_for_delegate_class(uint64_t);
+dispatch_queue_t nehelper_queue(void);
+xpc_object_t NEHelperCopyResponse(xpc_object_t);
 
 bool ne_session_set_socket_context_attribute(int, const char *);
 bool ne_session_is_safeboot(void);
