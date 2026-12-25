@@ -171,7 +171,8 @@ ask(xpc_object_t m)
 bool
 ne_tracker_build_cache(ne_trie_t *trie, bool *denied)
 {
-	static bool ok;
+	/* true at first, as in Apple's (the byte is in __data): without a notification the file is still read once */
+	static bool ok = true;
 	bool changed = ne_tracker_check_info_changed();
 
 	if (!changed && (trie->memory != NULL || !ok))
