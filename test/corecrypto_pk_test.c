@@ -5,6 +5,7 @@
 #include "pear_cc_pk.h"
 #include "dh.h"
 #include "pq.h"
+#include "rfc6637.h"
 
 static void hex(const char *tag, int rc, const void *p, size_t n)
 {
@@ -28,6 +29,7 @@ static uint8_t in[4096], out[8192], back[4096];
 #include "corecrypto_pk_misc.h"
 #include "corecrypto_pk_dh.h"
 #include "corecrypto_pk_pq.h"
+#include "corecrypto_pk_6637.h"
 
 int main(void)
 {
@@ -44,6 +46,7 @@ int main(void)
 	ec_more();
 	dh();
 	pq();
+	rfc6637();
 	printf("end\n");
 	return 0;
 }
