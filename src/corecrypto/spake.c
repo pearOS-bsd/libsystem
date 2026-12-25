@@ -14,7 +14,7 @@ int cchkdf(const struct ccdigest_info *, size_t, const void *, size_t, const voi
 int cccmac_one_shot_generate(const struct ccmode_cbc *, size_t, const void *, size_t, const void *, size_t, void *);
 
 enum { GENERATED = 1, PROCESSED = 2, BOTH = 3, MACED = 4, VERIFIED = 8, E_STATE = -86, E_MISMATCH = -2 };
-enum { W0, W1, PRIVATE = 3, OURS = 4, THEIRS = 6 };	/* the slots of ctx->ccn; L takes W1 and the next one */
+enum { W0, W1, PRIV = 3, OURS = 4, THEIRS = 6 };	/* the slots of ctx->ccn; L takes W1 and the next one */
 
 #define CP(name, rfc, curve) ccspake_const_cp_t ccspake_cp_##name(void) \
 	{ static const struct ccspake_cp p = { rfc, ccec_cp_##curve, m##curve, n##curve }; return &p; }
@@ -241,10 +241,10 @@ int ccspake_verifier_initialize(struct ccspake_ctx *c, ccspake_const_cp_t p, ccs
 /* our share x G + w0 M (the verifier: y G + w0 N), the private number drawn when first needed */
 static int share(struct curve *cv, struct ccspake_ctx *c)
 {
-	if (ccn_bitlen(N(c), SLOT(c, PRIVATE))) return 0;
-	int e = ccec_generate_scalar_fips_retry(c->cp->cp(), c->rng, SLOT(c, PRIVATE));
+	if (ccn_bitlen(N(c), SLOT(c, PRIV))) return 0;
+	int e = ccec_generate_scalar_fips_retry(c->cp->cp(), c->rng, SLOT(c, PRIV));
 	if (e) return e;
-	BIGNUM *x = num(c, PRIVATE), *w0 = num(c, W0);
+	BIGNUM *x = num(c, PRIV), *w0 = num(c, W0);
 	EC_POINT *blind = point_at(cv, c->prover ? c->cp->m : c->cp->n, N(c)), *P = EC_POINT_new(cv->g), *Q = EC_POINT_new(cv->g);
 	e = CCERR_PARAMETER;
 	if (x && w0 && blind && P && Q) {
@@ -291,7 +291,7 @@ int ccspake_kex_process(struct ccspake_ctx *c, size_t len, const void *in)
 	e = CCERR_PARAMETER;
 	if (!memcmp(SLOT(c, OURS), SLOT(c, THEIRS), 16 * N(c))) goto out;
 	/* Z = x (Y - w0 N); V = w1 (Y - w0 N), or y L for the verifier */
-	x = num(c, PRIVATE), w0 = num(c, W0), w1 = num(c, W1);
+	x = num(c, PRIV), w0 = num(c, W0), w1 = num(c, W1);
 	blind = point_at(&cv, c->prover ? c->cp->n : c->cp->m, N(c));
 	if (!x || !w0 || !w1 || !blind) goto out;
 	BN_set_flags(x, BN_FLG_CONSTTIME);
