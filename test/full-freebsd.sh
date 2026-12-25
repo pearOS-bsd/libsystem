@@ -3,7 +3,7 @@
 # libcorecrypto, libcommonCrypto and libsystem_asl of ROOT (the tree of tools/full.sh) on FreeBSD under darwinator against macOS.
 #   sh test/full-freebsd.sh ROOT EXPECTED      (as root, darwinator loaded, dyld=1 use_cache=0)
 # EXPECTED holds programs built on the Mac and what they printed there with Apple's libraries, as NAME and NAME.apple.txt:
-#   corecrypto_test, corecrypto_pk_test (test/corecrypto.sh: its "apple" program of each), commoncrypto_full_test, asl_test.
+#   corecrypto_test, corecrypto_{pk,z,m,q}_test (test/corecrypto.sh: its "apple" program of each), commoncrypto_full_test, asl_test.
 # The programs run here unchanged, so the libraries are the only difference.
 R=$(cd "$(dirname "$0")/.." && pwd); ROOT=$1; E=$2
 . $R/test/nocache.sh
@@ -11,7 +11,7 @@ nocache_require || exit 1
 mkdir -p $ROOT/tmp $ROOT/dev $ROOT/usr/local/bin
 mounted=; mount | grep -q " $ROOT/dev " || { mount -t devfs devfs $ROOT/dev && mounted=1; }
 bad=0
-for n in ${NAMES:-corecrypto_test corecrypto_pk_test commoncrypto_full_test asl_test}; do
+for n in ${NAMES:-corecrypto_test corecrypto_pk_test corecrypto_z_test corecrypto_m_test corecrypto_q_test commoncrypto_full_test asl_test}; do
 	case $n in corecrypto*) lib=libcorecrypto ;; commoncrypto*) lib=libcommonCrypto ;; asl*) lib=libsystem_asl ;; esac
 	cp $E/$n $ROOT/usr/local/bin/ || { bad=1; continue; }
 	rm -f $ROOT/tmp/loaded.log
