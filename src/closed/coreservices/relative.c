@@ -198,7 +198,8 @@ relative_dir(uid_t uid, const char *volume, char *path, size_t len, bool create,
 	}
 	if (errno != 0 && errno != ENOENT)
 		return NULL;
-	if (access(path, F_OK) != 0) {
+	/* without create, Apple's only composes the path: it does not ask whether the directory is there */
+	if (create && access(path, F_OK) != 0) {
 		errno = ENOENT;
 		return NULL;
 	}
