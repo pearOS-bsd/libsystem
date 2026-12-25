@@ -488,10 +488,11 @@ int ccec_verify_composite(ccec_pub_ctx_t key, size_t dlen, const uint8_t *digest
 /* the x coordinate of private times public */
 int ccecdh_compute_shared_secret(ccec_full_ctx_t priv, ccec_pub_ctx_t pub, size_t *len, uint8_t *out, struct ccrng_state *rng)
 {
-	(void)rng;
 	if (priv->cp->bitlen != pub->cp->bitlen) return CCERR_PARAMETER;
 	size_t b = ec_bytes(priv->cp);
 	if (*len < b) return -1;
+	int drawn = rng ? spend(priv->cp, rng, "qb") : 0;	/* macOS blinds with these */
+	if (drawn) return drawn;
 	EC_GROUP *g = group_of(priv->cp);
 	BN_CTX *c = BN_CTX_new();
 	EC_POINT *pt = point_of(g, pub, c), *r = EC_POINT_new(g);
@@ -511,3 +512,172 @@ int ccecdh_compute_shared_secret(ccec_full_ctx_t priv, ccec_pub_ctx_t pub, size_
 	return e;
 }
 int ccec_compute_key(ccec_full_ctx_t priv, ccec_pub_ctx_t pub, size_t *len, uint8_t *out) { return ccecdh_compute_shared_secret(priv, pub, len, out, NULL); }
+
+/* S in Jacobian coordinates as macOS keeps them inside: Montgomery residues (times 2^(64n)) on P-224, P-256 and P-384, plain ones on
+ * P-192 and P-521 */
+static int montgomery(ccec_const_cp_t cp) { return cp->bitlen == 224 || cp->bitlen == 256 || cp->bitlen == 384; }
+static EC_POINT *jacobian_point(const EC_GROUP *g, cc_size n, const cc_unit *s, BN_CTX *c)
+{
+	BIGNUM *p = BN_new(), *x = bn_of(s, n), *y = bn_of(s + n, n), *z = bn_of(s + 2 * n, n), *t = BN_new();
+	EC_POINT *pt = EC_POINT_new(g);
+	int ok = EC_GROUP_get_curve(g, p, NULL, NULL, c) && BN_mod_inverse(z, z, p, c) && BN_mod_sqr(t, z, p, c) && BN_mod_mul(x, x, t, p, c) &&
+	    BN_mod_mul(t, t, z, p, c) && BN_mod_mul(y, y, t, p, c) && EC_POINT_set_affine_coordinates(g, pt, x, y, c);
+	BN_free(p); BN_free(x); BN_free(y); BN_free(z); BN_free(t);
+	if (!ok) { EC_POINT_free(pt); return NULL; }
+	return pt;
+}
+
+/* r = k times the point; r gets x, y and, when z is asked for, z = 1 in the same residues as s */
+static int times(ccec_const_cp_t cp, cc_unit *r, const cc_unit *k, const cc_unit *s, int z)
+{
+	EC_GROUP *g = group_of(cp);
+	BN_CTX *c = BN_CTX_new();
+	cc_size n = cp->n;
+	EC_POINT *S = jacobian_point(g, n, s, c), *R = EC_POINT_new(g);
+	BIGNUM *d = bn_of(k, n), *x = BN_new(), *y = BN_new();
+	int e = CCERR_PARAMETER;
+	if (S && EC_POINT_mul(g, R, NULL, S, d, c) && !EC_POINT_is_at_infinity(g, R) && EC_POINT_get_affine_coordinates(g, R, x, y, c)) {
+		words_of(r, n, x);
+		words_of(r + n, n, y);
+		if (z) {
+			memset(r + 2 * n, 0, 8 * n);
+			r[2 * n] = 1;
+		}
+		e = 0;
+	}
+	BN_free(x); BN_free(y); BN_clear_free(d);
+	EC_POINT_free(S); EC_POINT_free(R);
+	BN_CTX_free(c);
+	EC_GROUP_free(g);
+	return e;
+}
+
+/* n words times 2^(64n), or divided by it, mod p */
+static void residues(ccec_const_cp_t cp, cc_unit *out, const cc_unit *in, int count, int inverse)
+{
+	cc_size n = cp->n;
+	BN_CTX *c = BN_CTX_new();
+	BIGNUM *p = bn_of(cp->ccn, n), *r = BN_new();
+	BN_set_bit(r, (int)(64 * n));
+	if (inverse) BN_mod_inverse(r, r, p, c);
+	for (int i = 0; i < count; i++) {
+		BIGNUM *v = bn_of(in + i * n, n);
+		BN_mod_mul(v, v, r, p, c);
+		words_of(out + i * n, n, v);
+		BN_clear_free(v);
+	}
+	BN_free(p); BN_free(r);
+	BN_CTX_free(c);
+}
+
+int ccec_mult_blinded(ccec_const_cp_t cp, cc_unit *r, const cc_unit *d, const cc_unit *s, struct ccrng_state *rng)
+{
+	cc_unit in[3 * EC_MAX_N];
+	int e = spend(cp, rng, "b"), m = montgomery(cp);
+	if (e) return e;
+	if (m) residues(cp, in, s, 3, 1);
+	if (!(e = times(cp, r, d, m ? in : s, 1)) && m) residues(cp, r, r, 3, 0);
+	cc_clear(sizeof in, in);
+	return e;
+}
+
+/* a key pair for blinding (a random number a) and one for unblinding (1/a mod the order) */
+int ccec_generate_blinding_keys(ccec_const_cp_t cp, struct ccrng_state *rng, ccec_full_ctx_t blinding, ccec_full_ctx_t unblinding)
+{
+	const struct cczp *q = ec_zq(cp);
+	BN_CTX *c = BN_CTX_new();
+	BIGNUM *k = BN_new(), *o = bn_of(q->ccn, q->n), *i = BN_new();
+	blinding->cp = unblinding->cp = cp;
+	int e = candidate(cp, rng, k);
+	if (!e && !BN_mod_inverse(i, k, o, c)) e = CCERR_PARAMETER;
+	if (!e) e = set_private(blinding, k);
+	if (!e) e = set_private(unblinding, i);
+	if (!e) e = spend(cp, rng, "qbbqbqb");
+	BN_clear_free(k); BN_clear_free(i); BN_free(o);
+	BN_CTX_free(c);
+	return e;
+}
+
+/* out = the key's number times the public key in; out's curve is left as the caller set it */
+static int blinding_op(struct ccrng_state *rng, ccec_full_ctx_t key, ccec_pub_ctx_t in, ccec_pub_ctx_t out)
+{
+	ccec_const_cp_t cp = in->cp;
+	cc_unit s[3 * EC_MAX_N] = { 0 };
+	memcpy(s, in->ccn, 16 * cp->n);
+	s[2 * cp->n] = 1;
+	int e = spend(cp, rng, "qb");
+	return e ? e : times(cp, out->ccn, ec_k(key), s, 0);
+}
+int ccec_blind(struct ccrng_state *rng, ccec_full_ctx_t blinding, ccec_pub_ctx_t pub, ccec_pub_ctx_t out) { return blinding_op(rng, blinding, pub, out); }
+int ccec_unblind(struct ccrng_state *rng, ccec_full_ctx_t unblinding, ccec_pub_ctx_t pub, ccec_pub_ctx_t out) { return blinding_op(rng, unblinding, pub, out); }
+
+/* the key with the smaller y: (x, -y) and the order minus the private number when -y is smaller */
+int ccec_compact_transform_key(ccec_full_ctx_t key)
+{
+	ccec_const_cp_t cp = key->cp;
+	const struct cczp *q = ec_zq(cp);
+	BIGNUM *p = bn_of(cp->ccn, cp->n), *y = bn_of(ec_y(key), cp->n), *m = BN_new(), *o = bn_of(q->ccn, q->n), *k = bn_of(ec_k(key), cp->n);
+	BN_sub(m, p, y);
+	if (BN_cmp(m, y) < 0) {
+		words_of(ec_y(key), cp->n, m);
+		BN_sub(k, o, k);
+		words_of(ec_k(key), cp->n, k);
+	}
+	BN_free(p); BN_free(y); BN_free(m); BN_free(o);
+	BN_clear_free(k);
+	return 0;
+}
+
+/* ccec_compact_generate_key in four calls: generate, transform, sign, verify.  state is {curve, step, signature[2n], key[4n + 2]} */
+struct compact_state { ccec_const_cp_t cp; uint64_t step; cc_unit sig[]; };
+#define STATE_KEY(s) ((ccec_full_ctx_t)((s)->sig + 2 * (s)->cp->n))
+
+int ccec_compact_generate_key_init(ccec_const_cp_t cp, struct ccrng_state *rng, struct compact_state *s)
+{
+	s->step = 0;
+	s->cp = cp;
+	STATE_KEY(s)->cp = cp;
+	int e = generate(cp, rng, STATE_KEY(s), "qb");
+	if (!e) s->step = 1;
+	return e;
+}
+
+int ccec_compact_generate_key_step(struct ccrng_state *rng, struct compact_state *s, ccec_full_ctx_t *out)
+{
+	static const uint8_t digest[32] = { 0 };
+	*out = NULL;
+	if (s->step == 1) {
+		s->step = 2;
+		return ccec_compact_transform_key(STATE_KEY(s));
+	}
+	ccec_const_cp_t cp = s->cp;
+	if (s->step == 2) {
+		uint8_t sig[2 * EC_MAX_BYTES + 16];
+		size_t len = sizeof sig;
+		int e = spend(cp, rng, "qqqb");
+		if (!e) e = ccec_sign(STATE_KEY(s), sizeof digest, digest, &len, sig, rng);
+		if (!e) s->step = 3;
+		return e;
+	}
+	if (s->step != 3) return CCERR_PARAMETER;
+	s->step = 4;
+	*out = STATE_KEY(s);
+	return 0;
+}
+
+/* a key pair whose public part is on the given base point */
+int ccec_generate_key_from(ccec_const_cp_t cp, struct ccrng_state *rng, ccec_pub_ctx_t base, ccec_full_ctx_t key)
+{
+	BIGNUM *k = BN_new();
+	key->cp = cp;
+	int e = candidate(cp, rng, k);
+	if (!e) words_of(ec_k(key), cp->n, k), e = spend(cp, rng, "qbqb");
+	if (!e) {
+		cc_unit s[3 * EC_MAX_N] = { 0 };
+		memcpy(s, base->ccn, 16 * cp->n);
+		s[2 * cp->n] = 1;
+		e = times(cp, key->ccn, ec_k(key), s, 1);
+	}
+	BN_clear_free(k);
+	return e;
+}

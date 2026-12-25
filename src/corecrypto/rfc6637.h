@@ -13,6 +13,8 @@ extern struct ccec_rfc6637_wrap ccec_rfc6637_wrap_sha256_kek_aes128, ccec_rfc663
 size_t ccec_rfc6637_wrap_key_size(ccec_pub_ctx_t, unsigned long flags, size_t keylen);
 int ccec_rfc6637_wrap_key(ccec_pub_ctx_t, void *wrapped, unsigned long flags, uint8_t sym_alg, size_t keylen, const void *key,
     const struct ccec_rfc6637_curve *, const struct ccec_rfc6637_wrap *, const uint8_t fingerprint[20], struct ccrng_state *);
+int ccec_rfc6637_wrap_key_diversified(ccec_pub_ctx_t generator, ccec_pub_ctx_t, void *wrapped, unsigned long flags, uint8_t sym_alg, size_t keylen, const void *key,
+    const struct ccec_rfc6637_curve *, const struct ccec_rfc6637_wrap *, const uint8_t fingerprint[20], struct ccrng_state *);
 int ccec_rfc6637_unwrap_key(ccec_full_ctx_t, size_t *keylen, void *key, unsigned long flags, uint8_t *sym_alg, const struct ccec_rfc6637_curve *,
     const struct ccec_rfc6637_wrap *, const uint8_t fingerprint[20], size_t wrapped_len, const void *wrapped);
 #endif

@@ -42,6 +42,15 @@ int ccec_compact_import_pub(ccec_const_cp_t, size_t len, const uint8_t *, ccec_p
 int ccec_compact_import_priv(ccec_const_cp_t, size_t len, const uint8_t *, ccec_full_ctx_t);
 int ccec_compact_export(int full, void *, ccec_full_ctx_t);
 int ccec_compact_generate_key(ccec_const_cp_t, struct ccrng_state *, ccec_full_ctx_t);
+int ccec_mult_blinded(ccec_const_cp_t, cc_unit *r, const cc_unit *d, const cc_unit *s, struct ccrng_state *);
+int ccec_generate_blinding_keys(ccec_const_cp_t, struct ccrng_state *, ccec_full_ctx_t blinding, ccec_full_ctx_t unblinding);
+int ccec_blind(struct ccrng_state *, ccec_full_ctx_t, ccec_pub_ctx_t, ccec_pub_ctx_t);
+int ccec_unblind(struct ccrng_state *, ccec_full_ctx_t, ccec_pub_ctx_t, ccec_pub_ctx_t);
+int ccec_compact_transform_key(ccec_full_ctx_t);
+struct compact_state;
+int ccec_generate_key_from(ccec_const_cp_t, struct ccrng_state *, ccec_pub_ctx_t base, ccec_full_ctx_t);	/* not exported by macOS */
+int ccec_compact_generate_key_init(ccec_const_cp_t, struct ccrng_state *, struct compact_state *);
+int ccec_compact_generate_key_step(struct ccrng_state *, struct compact_state *, ccec_full_ctx_t *);
 size_t ccec_compressed_x962_export_pub_size(ccec_const_cp_t);
 int ccec_compressed_x962_export_pub(ccec_pub_ctx_t, uint8_t *);
 int ccec_compressed_x962_import_pub(ccec_const_cp_t, size_t len, const uint8_t *, ccec_pub_ctx_t);

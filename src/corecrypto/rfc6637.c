@@ -55,7 +55,7 @@ size_t ccec_rfc6637_wrap_key_size(ccec_pub_ctx_t pub, unsigned long flags, size_
 	return flags & FLAG_DEBUG ? n + 2 + keylen + ec_bytes(pub->cp) : n;
 }
 
-int ccec_rfc6637_wrap_key(ccec_pub_ctx_t pub, void *wrapped, unsigned long flags, uint8_t sym_alg, size_t keylen, const void *key,
+static int wrap(ccec_pub_ctx_t generator, ccec_pub_ctx_t pub, void *wrapped, unsigned long flags, uint8_t sym_alg, size_t keylen, const void *key,
     const struct ccec_rfc6637_curve *cv, const struct ccec_rfc6637_wrap *w, const uint8_t *fingerprint, struct ccrng_state *rng)
 {
 	const struct ccmode_ecb *m = w->mode();
@@ -66,7 +66,7 @@ int ccec_rfc6637_wrap_key(ccec_pub_ctx_t pub, void *wrapped, unsigned long flags
 	if (keylen > 36 || w->kek->di()->output_size < w->kek->keylen) return CCERR_PARAMETER;
 	void *ctx = malloc(m->size);
 	if (!ctx) return CCERR_INTERNAL;
-	int e = ccec_generate_key(cp, rng, (ccec_full_ctx_t)eph);
+	int e = generator ? ccec_generate_key_from(cp, rng, generator, (ccec_full_ctx_t)eph) : ccec_generate_key(cp, rng, (ccec_full_ctx_t)eph);
 	if (!e) e = ccecdh_compute_shared_secret((ccec_full_ctx_t)eph, pub, &zlen, z, rng);
 	if (!e) e = kek_of(cv, w->kek, zlen, z, fingerprint, kek);
 	if (!e) e = flags & FLAG_COMPACT ? ccec_compact_export(0, out + 2, (ccec_full_ctx_t)eph) : ccec_export_pub((ccec_pub_ctx_t)eph, out + 2);
@@ -97,6 +97,19 @@ int ccec_rfc6637_wrap_key(ccec_pub_ctx_t pub, void *wrapped, unsigned long flags
 	cc_clear(sizeof kek, kek);
 	cc_clear(sizeof msg, msg);
 	return e;
+}
+
+int ccec_rfc6637_wrap_key(ccec_pub_ctx_t pub, void *wrapped, unsigned long flags, uint8_t sym_alg, size_t keylen, const void *key,
+    const struct ccec_rfc6637_curve *cv, const struct ccec_rfc6637_wrap *w, const uint8_t *fingerprint, struct ccrng_state *rng)
+{
+	return wrap(NULL, pub, wrapped, flags, sym_alg, keylen, key, cv, w, fingerprint, rng);
+}
+
+/* the same with the ephemeral public key on another base point */
+int ccec_rfc6637_wrap_key_diversified(ccec_pub_ctx_t generator, ccec_pub_ctx_t pub, void *wrapped, unsigned long flags, uint8_t sym_alg, size_t keylen,
+    const void *key, const struct ccec_rfc6637_curve *cv, const struct ccec_rfc6637_wrap *w, const uint8_t *fingerprint, struct ccrng_state *rng)
+{
+	return wrap(generator, pub, wrapped, flags, sym_alg, keylen, key, cv, w, fingerprint, rng);
 }
 
 int ccec_rfc6637_unwrap_key(ccec_full_ctx_t priv, size_t *keylen, void *key, unsigned long flags, uint8_t *sym_alg, const struct ccec_rfc6637_curve *cv,
