@@ -32,7 +32,7 @@ CC1
 }
 : > $B/missing.txt
 NAMES="$*"
-for n in libmacho libsystem_collections libquarantine libcopyfile libremovefile libcommonCrypto libsystem_notify libsystem_dnssd libsystem_coreservices libsystem_sandbox libsystem_darwin libsystem_asl; do
+for n in libmacho libsystem_collections libquarantine libcopyfile libremovefile libcommonCrypto libsystem_notify libsystem_dnssd libsystem_coreservices libsystem_sandbox libsystem_darwin libsystem_asl libsystem_trace; do
 	[ -z "$NAMES" ] || case " $NAMES " in *" $n "*) ;; *) continue;; esac
 	case $n in
 	libmacho) build libmacho 1010 "-idirafter $W/cctools/include" $W/cctools/libmacho/arch.c $W/cctools/libmacho/getsecbyname.c $W/cctools/libmacho/getsegbyname.c $W/cctools/libmacho/slot_name.c $W/cctools/libmacho/swap.c $W/cctools/libmacho/get_end.c $W/cctools/libmacho/i386_swap.c ;;
@@ -49,6 +49,7 @@ for n in libmacho libsystem_collections libquarantine libcopyfile libremovefile 
 		rm -rf $B/darwin-src; mkdir -p $B/darwin-src; cp $LC/libdarwin/*.c $B/darwin-src/; grep -v '^#define HAS_APFS' $LC/libdarwin/dirstat.c > $B/darwin-src/dirstat.c
 		build libsystem_darwin 1 "-fblocks -include $R/src/small/darwin-shim/xbs.h -ffreestanding -DOS_CRASH_ENABLE_EXPERIMENTAL_LIBTRACE=1 -DPEAR_DARWIN=1 -iquote $LC/libdarwin/h -iquote $LC/libdarwin -I$R/src/small/darwin-shim -I$B/inc -idirafter $W/libsystem-obj/inc -I$R/src/libsystem/include -I$LC -I$LC/darwin -idirafter $X/bsd -idirafter $X/libkern -idirafter $X/osfmk -idirafter $P/private -idirafter $P/include -idirafter $T/private" $B/darwin-src/*.c ;;
 	libsystem_asl) build libsystem_asl 1 "" $R/src/small/asl.c ;;
+	libsystem_trace) build libsystem_trace 1861 "-fblocks -fobjc-runtime=macosx -I$R/src/closed/trace" $R/src/closed/trace/*.c $R/src/closed/trace/*.m ;;
 	esac
 done
 cp $B/missing.txt $OUT/small-libs-missing.txt
