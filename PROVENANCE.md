@@ -44,3 +44,12 @@ Pristine copies (Xcode projects kept, files over 1 MB and `*.plist` left out).  
 | folder | origin | commit | licence | files |
 |---|---|---|---|---|
 | `upstream/freebsd-md` | freebsd/freebsd-src `releng/14.5`, `sys/kern` and `sys/sys` | `6883ae722e14` | RSA Data Security MD4/MD5 licence and BSD (file headers) | `md4c.c`, `md5c.c`, `md4.h`, `md5.h`, unmodified; used by `src/commoncrypto` (the SHA code is `dyld/upstream/freebsd-sha`) |
+
+## Fetched at build time (not stored in this repository)
+
+| what | from | licence | use |
+|---|---|---|---|
+| OpenSSL 3.5.4 `libcrypto` | release tarball, checked by SHA-256 (`src/commoncrypto/openssl.sh`) | Apache-2.0 | unmodified, linked statically into `libcommonCrypto`: the ciphers, public keys and big numbers under our `CC*` calls |
+| CommonCrypto `libcn` and headers | apple-oss-distributions/CommonCrypto | APSL-2.0 (file headers) | `libcn/*.c` (CRC, base encoders) compiled unmodified into `libcommonCrypto`; the headers type-check our code |
+
+`src/commoncrypto/*.c` is our code (BSD-2-Clause), written to the published headers and to the behaviour of macOS 26.7.2 (differential tests `test/commoncrypto_test.c`, `test/commoncrypto_full_test.c`).  `test/commoncrypto_keys.h` holds throwaway keys made for the test.

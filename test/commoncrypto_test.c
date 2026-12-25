@@ -42,7 +42,7 @@ int main(void)
 		ONE(MD4, CC_MD4_CTX, 16); ONE(MD5, CC_MD5_CTX, 16); ONE(SHA1, CC_SHA1_CTX, 20); ONE(SHA224, CC_SHA256_CTX, 28);
 		ONE(SHA256, CC_SHA256_CTX, 32); ONE(SHA384, CC_SHA512_CTX, 48); ONE(SHA512, CC_SHA512_CTX, 64);
 		for (unsigned alg = 0; alg <= 12; alg++) {
-			if (alg == 1 || alg == 4 || alg == 5 || alg == 6 || alg == 7) continue;	/* MD2 and RIPEMD are not ours */
+			if (alg == 0 || alg == 1 || alg == 4 || alg == 5 || alg == 6 || alg == 7) continue;	/* 0 crashes in Apple's CCDigestFinal; MD2 is in the full test, no RIPEMD */
 			unsigned char md[64] = { 0 }, md2[64] = { 0 };
 			CCDigestCtx c;
 			int i = CCDigestInit(alg, &c), u = CCDigestUpdate(&c, data, n), f = CCDigestFinal(&c, md), o = CCDigest(alg, data, n, md2);

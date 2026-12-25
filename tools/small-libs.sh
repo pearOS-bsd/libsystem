@@ -26,7 +26,7 @@ CC1
 	sort -u $R/exports/$n.exp > $B/$n/apple.txt 2>/dev/null || : > $B/$n/apple.txt
 	comm -12 $B/$n/defined.txt $B/$n/apple.txt > $B/$n/export.list
 	$LD -arch x86_64 -platform_version macos 14.0 14.0 -dylib --error-limit=0 -install_name /usr/lib/system/$n.dylib -compatibility_version 1 -current_version $ver \
-		-undefined dynamic_lookup -exported_symbols_list $B/$n/export.list -o $OUT/usr/lib/system/$n.dylib $B/$n/*.o || return 1
+		-undefined dynamic_lookup -exported_symbols_list $B/$n/export.list -o $OUT/usr/lib/system/$n.dylib $B/$n/*.o $LD_EXTRA || return 1
 	echo "$n: exports $(wc -l < $B/$n/export.list | tr -d ' ') of Apple's $(wc -l < $B/$n/apple.txt | tr -d ' ')"
 	comm -13 $B/$n/defined.txt $B/$n/apple.txt | sed "s/^/$n /" >> $B/missing.txt
 }
@@ -38,7 +38,13 @@ for n in libmacho libsystem_collections libquarantine libcopyfile libremovefile 
 	libmacho) build libmacho 1010 "-idirafter $W/cctools/include" $W/cctools/libmacho/arch.c $W/cctools/libmacho/getsecbyname.c $W/cctools/libmacho/getsegbyname.c $W/cctools/libmacho/slot_name.c $W/cctools/libmacho/swap.c $W/cctools/libmacho/get_end.c $W/cctools/libmacho/i386_swap.c ;;
 	libcopyfile) build libcopyfile 223 "-I$R/src/libsystem/include -I$W/copyfile -I$W/Libinfo/membership.subproj -I$W/libsystem-obj/inc -I$B/inc" $W/copyfile/copyfile.c $W/copyfile/xattr_flags.c ;;
 	libremovefile) U=$R/upstream/removefile; build libremovefile 85 "-D__DARWIN_NON_CANCELABLE=1 -I$R/src/libsystem/include -I$R/src/copyfile-removefile/shim -idirafter $X/bsd -I$B/inc -I$U" $U/removefile.c $U/removefile_random.c $U/removefile_rename_unlink.c $U/removefile_sunlink.c $U/removefile_tree_walker.c ;;
-	libcommonCrypto) S3=$D/upstream/freebsd-sha; build libcommonCrypto 600 "-I$R/src/commoncrypto/shim -I$D/src/include/shim -I$S3 -I$W/libplatform/private -Wno-implicit-function-declaration" $R/src/commoncrypto/commoncrypto.c $R/upstream/freebsd-md/md4c.c $R/upstream/freebsd-md/md5c.c $S3/sha1.c $S3/sha256c.c $S3/sha512c.c ;;
+	libcommonCrypto) # ours over OpenSSL's libcrypto, with Apple's headers and libcn (CNEncoder, CNCRC) from Apple's CommonCrypto
+		S3=$D/upstream/freebsd-sha; CCR=$W/CommonCrypto
+		[ -d $CCR ] || git clone -q --depth 1 https://github.com/apple-oss-distributions/CommonCrypto $CCR || exit 1
+		rm -rf $B/cc-inc; mkdir -p $B/cc-inc/CommonCrypto $B/cc-inc/CommonNumerics
+		cp $CCR/include/*.h $CCR/include/Private/*.h $B/cc-inc/CommonCrypto/; cp $CCR/include/Private/CommonNumerics.h $CCR/include/Private/CommonCRC.h $CCR/include/Private/CommonBaseXX.h $B/cc-inc/CommonNumerics/
+		sh $R/src/commoncrypto/openssl.sh $W "$CC" "$CFL -DOPENSSL_NO_APPLE_CRYPTO_RANDOM" $AR /usr/local/llvm21/bin/llvm-ranlib || exit 1
+		LD_EXTRA=$W/openssl/libcrypto.a build libcommonCrypto 600 "-I$B/cc-inc -I$W/openssl/include -I$R/src/commoncrypto/shim-cn -I$CCR/libcn -idirafter $CCR/lib -I$R/src/commoncrypto/shim -I$D/src/include/shim -I$S3 -I$W/libplatform/private -Wno-implicit-function-declaration" $R/src/commoncrypto/*.c $CCR/libcn/*.c $R/upstream/freebsd-md/md4c.c $R/upstream/freebsd-md/md5c.c $S3/sha1.c $S3/sha256c.c $S3/sha512c.c ;;
 	libsystem_notify) sh $R/tools/notify.sh $D $W $OUT || echo "libsystem_notify: not built" ;;
 	libsystem_dnssd) M=$W/mDNSResponder/mDNSShared; build libsystem_dnssd 2881 "-I$M -I$W/mDNSResponder/mDNSCore -I$W/mDNSResponder/mDNSMacOSX -DMDNS_NO_STRICT=1 -DMDNS_DEBUGMSGS=0" $M/dnssd_clientstub.c $M/dnssd_clientlib.c $M/dnssd_errstring.c $M/dnssd_ipc.c ;;
 	libsystem_collections) build libsystem_collections 1 "-I$B/inc -I$W/Libc/collections/Source" $W/Libc/collections/Source/collections_map.c $W/Libc/collections/Source/collections_set.c ;;

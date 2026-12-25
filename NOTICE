@@ -2,3 +2,4 @@ pearOS-bsd
 Our code in this repository is licensed under the BSD 2-Clause License (see LICENSE).
 Code of other projects under upstream/ keeps its own licence (see the licence files next to it and PROVENANCE.md); it is not covered by LICENSE.
 The rules for the whole project: https://github.com/pearOS-bsd/docs/blob/main/development/LICENSES.md
+libcommonCrypto.dylib contains the libcrypto of OpenSSL (Copyright the OpenSSL Project Authors, Apache License 2.0, https://www.openssl.org/source/license.html), unmodified.

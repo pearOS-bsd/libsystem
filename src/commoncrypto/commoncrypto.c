@@ -3,7 +3,7 @@
  * The digest, HMAC, PBKDF2 and random calls of libcommonCrypto, written from the public headers (CommonDigest.h, CommonHMAC.h,
  * CommonKeyDerivation.h, CommonRandom.h) and CommonDigestSPI.h of Apple's CommonCrypto.  Apple's CommonCrypto sits on corecrypto, whose licence
  * does not allow its use; the hashes here are FreeBSD's (dyld/upstream/freebsd-sha and upstream/freebsd-md).  The context structures have Apple's
- * size, so a program's CC_*_CTX holds FreeBSD's state.  Not here: CCCryptor, RSA, EC, DH, big numbers, MD2, SHA-3, RIPEMD (test/commoncrypto_test.c).
+ * size, so a program's CC_*_CTX holds FreeBSD's state.  MD2 here is OpenSSL's.  CCCryptor is in cryptor.c, RSA, EC, DH and big numbers in pk.c, the rest of the SPI in spi.c.  Not here: SHA-3, RIPEMD.
  */
 #include <stddef.h>
 #include <stdint.h>
@@ -18,7 +18,7 @@
 #include <sys/md4.h>
 #include <sys/md5.h>
 
-enum { kCCSuccess = 0, kCCParamError = -4300, kCCMemoryFailure = -4301, kCCUnimplemented = -4305 };
+enum { kCCSuccess = 0, kCCParamError = -4300, kCCMemoryFailure = -4302, kCCUnimplemented = -4305 };
 typedef uint32_t CC_LONG;
 
 /* Apple's structure sizes (CommonDigest.h): FreeBSD's state has to fit */
@@ -56,7 +56,7 @@ DIGEST(SHA384, SHA384_CTX, 48, SHA384_Init(c), SHA384_Update(c, d, n), SHA384_Fi
 DIGEST(SHA512, SHA512_CTX, 64, SHA512_Init(c), SHA512_Update(c, d, n), SHA512_Final(md, c))
 
 /* CCDigest*: the algorithm numbers of CommonDigestSPI.h */
-union state { MD4_CTX md4; MD5_CTX md5; struct sha1_ctxt s1; SHA224_CTX s224; SHA256_CTX s256; SHA384_CTX s384; SHA512_CTX s512; };
+union state { unsigned char md2[96], rmd[96]; MD4_CTX md4; MD5_CTX md5; struct sha1_ctxt s1; SHA224_CTX s224; SHA256_CTX s256; SHA384_CTX s384; SHA512_CTX s512; };
 struct alg {
 	uint32_t id;
 	size_t out, block;
@@ -66,7 +66,7 @@ struct alg {
 };
 
 #define STEPS(n, member, init, upd, fin)                                                       \
-	static void n##_i(union state *s) { init(&s->member); }                                \
+	static void n##_i(union state *s) { init((void *)&s->member); }                                \
 	static void n##_u(union state *s, const void *d, size_t len)                           \
 	{ const char *p = d; while (len) { unsigned k = len > CHUNK ? CHUNK : (unsigned)len; upd(&s->member, (const void *)p, k); p += k; len -= k; } } \
 	static void n##_f(union state *s, unsigned char *md) { fin; }
@@ -79,8 +79,15 @@ STEPS(s256, s256, SHA256_Init, SHA256_Update, SHA256_Final(md, &s->s256))
 STEPS(s384, s384, SHA384_Init, SHA384_Update, SHA384_Final(md, &s->s384))
 STEPS(s512, s512, SHA512_Init, SHA512_Update, SHA512_Final(md, &s->s512))
 
+extern int MD2_Init(void *), MD2_Update(void *, const unsigned char *, size_t), MD2_Final(unsigned char *, void *);	/* OpenSSL */
+STEPS(md2, md2, MD2_Init, MD2_Update, MD2_Final(md, &s->md2))
+extern int RIPEMD160_Init(void *), RIPEMD160_Update(void *, const void *, size_t), RIPEMD160_Final(unsigned char *, void *);
+STEPS(rmd, rmd, RIPEMD160_Init, RIPEMD160_Update, RIPEMD160_Final(md, &s->rmd))
+
 static const struct alg algs[] = {
-	{ 2, 16, 64, md4_i, md4_u, md4_f }, { 3, 16, 64, md5_i, md5_u, md5_f }, { 8, 20, 64, s1_i, s1_u, s1_f },
+	{ 1, 16, 16, md2_i, md2_u, md2_f },
+	{ 2, 16, 64, md4_i, md4_u, md4_f }, { 3, 16, 64, md5_i, md5_u, md5_f }, { 5, 20, 64, rmd_i, rmd_u, rmd_f },
+	{ 8, 20, 64, s1_i, s1_u, s1_f },
 	{ 9, 28, 64, s224_i, s224_u, s224_f }, { 10, 32, 64, s256_i, s256_u, s256_f },
 	{ 11, 48, 128, s384_i, s384_u, s384_f }, { 12, 64, 128, s512_i, s512_u, s512_f },
 };
@@ -223,3 +230,32 @@ int CCRandomGenerateBytes(void *bytes, size_t count)
 	return kCCSuccess;
 }
 int CCRandomCopyBytes(void *rnd, void *bytes, size_t count) { (void)rnd; return CCRandomGenerateBytes(bytes, count); }
+
+/* the DER object identifiers, tag and length included, as corecrypto keeps them */
+static const struct { uint32_t id; unsigned char oid[11]; } oids[] = {
+	{ 1, { 6, 8, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 2, 2 } },
+	{ 2, { 6, 8, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 2, 4 } },
+	{ 3, { 6, 8, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 2, 5 } },
+	{ 5, { 6, 5, 0x2b, 0x24, 3, 2, 1 } },
+	{ 8, { 0 } },	/* SHA-1: empty, as Apple's answers */
+	{ 9, { 6, 9, 0x60, 0x86, 0x48, 1, 0x65, 3, 4, 2, 4 } },
+	{ 10, { 6, 9, 0x60, 0x86, 0x48, 1, 0x65, 3, 4, 2, 1 } },
+	{ 11, { 6, 9, 0x60, 0x86, 0x48, 1, 0x65, 3, 4, 2, 2 } },
+	{ 12, { 6, 9, 0x60, 0x86, 0x48, 1, 0x65, 3, 4, 2, 3 } },
+};
+const unsigned char *
+CCDigestOID(struct digest *c)
+{
+	for (size_t i = 0; c && c->a && i < sizeof oids / sizeof *oids; i++)
+		if (oids[i].id == c->a->id) return oids[i].oid;
+	return NULL;
+}
+static size_t oid_len(const unsigned char *o) { return o[0] ? (size_t)o[1] + 2 : 0; }
+size_t CCDigestOIDLen(struct digest *c) { const unsigned char *o = CCDigestOID(c); return o ? oid_len(o) : 0; }
+struct digest *
+CCDigestCreateByOID(const unsigned char *oid, size_t n)
+{
+	for (size_t i = 0; oid && i < sizeof oids / sizeof *oids; i++)
+		if (n == oid_len(oids[i].oid) && !memcmp(oid, oids[i].oid, n)) return CCDigestCreate(oids[i].id);
+	return NULL;
+}
