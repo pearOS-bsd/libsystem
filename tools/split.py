@@ -44,10 +44,22 @@ def read(path):
 
 def dyldlink(siblings):
     cmd = [ld, '-arch', 'x86_64', '-platform_version', 'macos', '14.0', '14.0', '-dylib', '--error-limit=0', '-install_name',
-           '/usr/lib/system/libdyld.dylib', '-undefined', 'dynamic_lookup', '-o', os.path.join(out, 'usr/lib/system/libdyld.dylib')]
+           '/usr/lib/system/libdyld.dylib', '-undefined', 'dynamic_lookup',
+           # src/libsystem/dyld_extra.cpp's operators are libdyld's own (Apple's exports no such names)
+           *[x for n in ('__Znwm', '__ZdlPv', '__ZdlPvm', '___cxa_pure_virtual') for x in ('-unexported_symbol', n)], '-o', os.path.join(out, 'usr/lib/system/libdyld.dylib')]
     p = subprocess.run(cmd + dyldin + siblings, capture_output=True, text=True)
     if p.returncode:
         sys.exit('link libdyld failed:\n' + p.stderr[-3000:])
+
+def dyldweak():
+    """libdyld calls libdispatch (another process's images, snapshots): weak, so that a root without it still loads libdyld"""
+    names = sorted(x for x in dyldund if x.startswith(('_dispatch_', '__dispatch_')))
+    if not names:
+        return []
+    t = os.path.join(S, 'ext', 'libdyld', 'libdispatch.tbd')
+    os.makedirs(os.path.dirname(t), exist_ok=True)
+    open(t, 'w').write("--- !tapi-tbd\ntbd-version: 4\ntargets: [ x86_64-macos ]\ninstall-name: '/usr/lib/system/libdispatch.dylib'\nexports:\n  - targets: [ x86_64-macos ]\n    symbols: [ %s ]\n...\n" % ', '.join(names))
+    return ['-weak_library', t]
 
 dyldlink([])
 dylddef, dyldund = symbols(os.path.join(out, 'usr/lib/system/libdyld.dylib'))
@@ -99,7 +111,7 @@ for s in dyldund:
         if s in defined[m]:
             exp[m].add(s)
             break
-for s in sorted(dyldund - set().union(*defined.values()) - set(LINKER)):
+for s in sorted(x for x in dyldund - set().union(*defined.values()) - set(LINKER) if not x.startswith(('_dispatch_', '__dispatch_'))):
     print('libdyld needs, nothing has:', s)
 alias = {}   # l: [(original, alias)]: Apple's -alias_list (WORK/split/<library>.alias); an alias is exported when its original is defined
 for l in LIBS:
@@ -147,7 +159,7 @@ for l in LIBS:
     used = set().union(*[u for _, u in objs[l].values()]) - defined[l]
     link(l, [os.path.join(stub, m + '.dylib') for m in LIBS if m != l and used & exp[m]] +
          ([os.path.join(out, 'usr/lib/system/libdyld.dylib')] if used & dylddef else []), True)
-dyldlink([path(l) for l in LIBS])
+dyldlink([path(l) for l in LIBS] + dyldweak())
 
 cmd = [ld, '-arch', 'x86_64', '-platform_version', 'macos', '14.0', '14.0', '-dylib', '--error-limit=0',
        '-install_name', '/usr/lib/libSystem.B.dylib', '-compatibility_version', '1', '-current_version', '1356',

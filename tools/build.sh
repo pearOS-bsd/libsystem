@@ -160,11 +160,14 @@ $CC $CFL -I$Y/wrappers -I$LC/darwin -I$X/libsyscall/os -c $R/src/libsystem/init.
 
 # libdyld: the user side of dyld (open source, dyld/upstream/dyld/libdyld)
 L=$W/llvm-libcxx/libcxx
-XFL="$PI --target=x86_64-apple-macosx14.0 -std=c++20 -nostdinc -nostdinc++ -isystem $C/avail -isystem $C -isystem $L/include -isystem $W/llvm-libcxx/libcxxabi/include -isystem $RES -isystem $I -DXNU_PLATFORM_MacOSX -D_DONT_USE_CTYPE_INLINE_ -D_FORTIFY_SOURCE=0 -Os -fno-unwind-tables -w -include $C/dyld_prelude.h -I$W/dyld -I$W/dyld/lsl -I$W/dyld/dyld -I$W/dyld/common -I$W/dyld/include -I$W/dyld/include/mach-o -I$W/dyld/mach_o -I$W/dyld/mach_o_writer -I$W/dyld/libdyld -I$W/dyld/cache_builder -I$W/dyld/other-tools -I$D/src/include -I$P/private -I$Y/wrappers/libproc -DBUILDING_LIBDYLD=1 -DSUPPORT_VM_LAYOUT=1 -DDYLD_EXCLAVEKIT_UNAVAILABLE= -DDYLD_DRIVERKIT_UNAVAILABLE= -fno-exceptions -fno-rtti -fno-threadsafe-statics -D_LIBCPP_NO_EXCEPTIONS=1"
+XFL="$PI --target=x86_64-apple-macosx14.0 -std=c++20 -nostdinc -nostdinc++ -isystem $C/avail -isystem $C -isystem $L/include -isystem $W/llvm-libcxx/libcxxabi/include -isystem $RES -isystem $I -DXNU_PLATFORM_MacOSX -D_DONT_USE_CTYPE_INLINE_ -D_FORTIFY_SOURCE=0 -Os -fno-unwind-tables -w -include $C/dyld_prelude.h -I$W/dyld -I$W/dyld/lsl -I$W/dyld/dyld -I$W/dyld/common -I$W/dyld/include -I$W/dyld/include/mach-o -I$W/dyld/mach_o -I$W/dyld/mach_o_writer -I$W/dyld/libdyld -I$W/dyld/cache_builder -I$W/dyld/other-tools -I$D/src/include -I$P/private -I$Y/wrappers/libproc -DBUILDING_LIBDYLD=1 -DSUPPORT_VM_LAYOUT=1 -DDYLD_EXCLAVEKIT_UNAVAILABLE= -DDYLD_DRIVERKIT_UNAVAILABLE= -fno-exceptions -fno-rtti -fno-threadsafe-statics -D_LIBCPP_NO_EXCEPTIONS=1 -DMACH_NOTIFY_NO_SENDERS=0106"
 mkdir -p $B/libdyld
-for f in $W/dyld/libdyld/libdyldGlue.cpp $W/dyld/libdyld/LibSystemHelpers.cpp $W/dyld/libdyld/ThreadLocalVariables.cpp; do
+# (dyld-1378's utils.cpp includes the old name of mach_o/Fixups.h; the header is the same)
+sed 's/#include "Fixup.h"/#include "Fixups.h"/' $W/dyld/libdyld/utils.cpp > $B/libdyld/utils.cpp
+for f in $R/src/libsystem/dyld_extra.cpp $W/dyld/libdyld/libdyldGlue.cpp $W/dyld/libdyld/LibSystemHelpers.cpp $W/dyld/libdyld/ThreadLocalVariables.cpp $W/dyld/libdyld/dyld_process_info.cpp $W/dyld/libdyld/dyld_process_info_notify.cpp $B/libdyld/utils.cpp $W/dyld/libdyld_introspection/dyld_introspection.cpp; do
 	$CXX $XFL -c $f -o $B/libdyld/$(basename $f .cpp).o 2>$B/libdyld/$(basename $f).err && rm $B/libdyld/$(basename $f).err || { echo "== $f"; grep -m5 error: $B/libdyld/$(basename $f).err; }
 done
+$CC $CFL -c $R/src/libsystem/dyld_version.c -o $B/libdyld/dyld_version.o || exit 1
 $CC $COMMON -c $W/dyld/libdyld/threadLocalHelpers.s -I$W/dyld/libdyld -I$W/dyld/common -I$W/dyld/include -o $B/libdyld/tlh.o
 # the parts of dyld that Apple's libdyld links as well (lsl allocator, mach_o, common)
 mkdir -p $B/dsup
