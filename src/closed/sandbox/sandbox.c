@@ -963,18 +963,34 @@ sandbox_reference_release(uint64_t reference)
 
 /* ---- containers (call 4) and their registration ---- */
 
+/* A kernel with no policy answers success and writes nothing: that is "no container", as Apple's kernel says of
+ * an unsandboxed process (ENOTSUP), not a container with an empty path. */
+static int
+container_path(uint64_t *a, char *buffer, size_t size)
+{
+	if (buffer != NULL && size != 0)
+		buffer[0] = 0;
+	int r = MS(4, a);
+
+	if (r == 0 && buffer != NULL && size != 0 && buffer[0] == 0) {
+		errno = ENOTSUP;
+		return -1;
+	}
+	return r;
+}
+
 int
 sandbox_container_path_for_pid(pid_t pid, char *buffer, size_t size)
 {
 	uint64_t a[] = { (uint64_t)(int64_t)(pid != 0 ? pid : getpid()), 0, U(buffer), size, 0 };
-	return MS(4, a);
+	return container_path(a, buffer, size);
 }
 
 int
 sandbox_container_path_for_audit_token(audit_token_t token, char *buffer, size_t size)
 {
 	uint64_t a[] = { TPID(token), TVER(token), U(buffer), size, 1 };
-	return MS(4, a);
+	return container_path(a, buffer, size);
 }
 
 bool
@@ -1100,8 +1116,16 @@ proc_get(uint64_t what, audit_token_t *token, char *buffer, size_t *size)
 {
 	uint64_t n = *size;
 	uint64_t a[] = { what, TPID(*token), TVER(*token), U(buffer), U(&n) };
+
+	if (buffer != NULL && n != 0)
+		buffer[0] = 0;
 	int r = MS(0x33, a);
 
+	/* (no policy, nothing written: no profile) */
+	if (r == 0 && buffer != NULL && n != 0 && buffer[0] == 0) {
+		errno = ENOTSUP;
+		r = -1;
+	}
 	*size = n;
 	return r != 0 ? -1 : 0;
 }
