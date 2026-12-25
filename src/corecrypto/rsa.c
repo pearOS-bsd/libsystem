@@ -1,9 +1,11 @@
 /* SPDX-License-Identifier: BSD-2-Clause */
 /* RSA keys and the raw operations, with OpenSSL's libcrypto underneath. */
 #define OPENSSL_SUPPRESS_DEPRECATED
+#include <openssl/err.h>
 #include <openssl/bn.h>
 #include <openssl/rsa.h>
 #include <openssl/x509.h>
+#include <stdio.h>
 #include "rsa.h"
 
 static BIGNUM *bn_of(const cc_unit *s, cc_size n) { return BN_lebin2bn((const unsigned char *)s, (int)(8 * n), NULL); }
@@ -92,6 +94,88 @@ static int set_private(ccrsa_full_ctx_t k, const RSA *r)
 	return 0;
 }
 
+/* the private block from two primes and e, as macOS: the greater prime first, d = 1/e mod lcm(p-1, q-1) */
+static int from_factors(ccrsa_full_ctx_t k, const BIGNUM *e, const BIGNUM *a, const BIGNUM *b)
+{
+	if (BN_cmp(a, b) < 0) { const BIGNUM *t = a; a = b; b = t; }
+	if (!BN_cmp(a, b) || BN_is_zero(b)) return -23;
+	int hi = BN_num_bits(a), lo = BN_num_bits(b);
+	if (hi - lo > 2) return -39;
+	if ((size_t)(hi + lo) > 64 * k->n || words(e) > k->n || BN_is_zero(e) || BN_is_one(e)) return -23;
+	BN_CTX *c = BN_CTX_new();
+	BN_CTX_start(c);
+	BIGNUM *a1 = BN_CTX_get(c), *b1 = BN_CTX_get(c), *g = BN_CTX_get(c), *l = BN_CTX_get(c);
+	RSA *r = RSA_new();
+	BIGNUM *n = BN_new(), *d = BN_new(), *dp = BN_new(), *dq = BN_new(), *qi = BN_new();
+	int rc = -23;
+	if (l && r && qi && BN_mul(n, a, b, c) && BN_sub(a1, a, BN_value_one()) && BN_sub(b1, b, BN_value_one()) && BN_gcd(g, a1, b1, c) &&
+	    BN_div(l, NULL, a1, g, c) && BN_mul(l, l, b1, c) && BN_mod_inverse(d, e, l, c) && BN_mod(dp, d, a1, c) && BN_mod(dq, d, b1, c) &&
+	    BN_mod_inverse(qi, b, a, c)) {
+		RSA_set0_key(r, n, BN_dup(e), d);
+		RSA_set0_factors(r, BN_dup(a), BN_dup(b));
+		RSA_set0_crt_params(r, dp, dq, qi);
+		n = d = dp = dq = qi = NULL;
+		rc = set_private(k, r);
+	}
+	ERR_clear_error();
+	BN_free(n);
+	BN_clear_free(d);
+	BN_clear_free(dp);
+	BN_clear_free(dq);
+	BN_clear_free(qi);
+	RSA_free(r);
+	BN_CTX_end(c);
+	BN_CTX_free(c);
+	return rc;
+}
+
+int ccrsa_make_priv(ccrsa_full_ctx_t k, size_t elen, const uint8_t *e, size_t plen, const uint8_t *p, size_t qlen, const uint8_t *q)
+{
+	BIGNUM *be = BN_bin2bn(e, (int)elen, NULL), *bp = BN_bin2bn(p, (int)plen, NULL), *bq = BN_bin2bn(q, (int)qlen, NULL);
+	int rc = be && bp && bq ? from_factors(k, be, bp, bq) : CCERR_INTERNAL;
+	BN_free(be);
+	BN_clear_free(bp);
+	BN_clear_free(bq);
+	return rc;
+}
+
+/* the factors of N from e and d (NIST SP 800-56B appendix C), with bases 2, 3, ...: the key does not depend on which finds them */
+int ccrsa_recover_priv(ccrsa_full_ctx_t k, size_t mlen, const uint8_t *m, size_t elen, const uint8_t *e, size_t dlen, const uint8_t *d, struct ccrng_state *rng)
+{
+	(void)rng;
+	BN_CTX *c = BN_CTX_new();
+	BN_CTX_start(c);
+	BIGNUM *n = BN_CTX_get(c), *be = BN_CTX_get(c), *bd = BN_CTX_get(c), *t = BN_CTX_get(c), *r = BN_CTX_get(c), *g = BN_CTX_get(c), *x = BN_CTX_get(c),
+		*y = BN_CTX_get(c), *n1 = BN_CTX_get(c);
+	int rc = -23;
+	if (!n1 || !BN_bin2bn(m, (int)mlen, n) || !BN_bin2bn(e, (int)elen, be) || !BN_bin2bn(d, (int)dlen, bd)) goto out;
+	if (!BN_is_odd(n) || words(n) > k->n || words(be) > k->n || words(bd) > k->n) goto out;
+	if (!BN_mul(t, be, bd, c) || !BN_sub_word(t, 1) || BN_is_zero(t) || BN_is_odd(t) || !BN_sub(n1, n, BN_value_one())) goto out;
+	int s = 0;
+	BN_copy(r, t);
+	while (!BN_is_odd(r)) { BN_rshift1(r, r); s++; }
+	for (unsigned base = 2; base < 200; base++) {
+		if (!BN_set_word(g, base) || !BN_mod_exp(x, g, r, n, c)) goto out;
+		if (BN_is_one(x) || !BN_cmp(x, n1)) continue;
+		for (int i = 0; i < s; i++) {
+			BN_mod_sqr(y, x, n, c);
+			if (BN_is_one(y)) {
+				BN_sub_word(x, 1);
+				if (!BN_gcd(g, x, n, c) || !BN_div(y, NULL, n, g, c)) goto out;
+				rc = from_factors(k, be, g, y);
+				goto out;
+			}
+			if (!BN_cmp(y, n1)) break;
+			BN_copy(x, y);
+		}
+	}
+out:
+	ERR_clear_error();
+	BN_CTX_end(c);
+	BN_CTX_free(c);
+	return rc;
+}
+
 static RSA *parse_priv(size_t len, const uint8_t *der)
 {
 	const unsigned char *p = der;
@@ -112,6 +196,33 @@ int ccrsa_import_priv(ccrsa_full_ctx_t k, size_t len, const uint8_t *der)
 	int e = r && !set_private(k, r) ? 0 : 1;
 	RSA_free(r);
 	return e;
+}
+
+/* printing, to stderr as macOS */
+static void lprint(const char *label, cc_size n, const cc_unit *x)
+{
+	fprintf(stderr, "%s{ %zu, ", label, (size_t)n);
+	while (n--) fprintf(stderr, "%016llx", (unsigned long long)x[n]);
+	fprintf(stderr, "}\n");
+}
+void ccrsa_dump_public_key(ccrsa_pub_ctx_t k)
+{
+	fprintf(stderr, "%zu bit rsa key\n", k->bitlen);
+	lprint("m  = 0x ", k->n, rsa_N(k));
+	lprint("e  = 0x ", k->n, rsa_e(k));
+}
+void ccrsa_dump_full_key(ccrsa_full_ctx_t k)
+{
+	const struct cczp *zp = rsa_zp(k), *zq = (const struct cczp *)((const cc_unit *)zp + 4 + 2 * zp->n);
+	const cc_unit *rest = (const cc_unit *)zq + 4 + 2 * zq->n;
+	ccrsa_dump_public_key(k);
+	lprint("d  = 0x ", k->n, rsa_d(k));
+	lprint("p  = 0x ", zp->n, zp->ccn);
+	lprint("q  = 0x ", zq->n, zq->ccn);
+	lprint("dp = 0x ", zp->n, rest);
+	lprint("dq = 0x ", zq->n, rest + zp->n);
+	lprint("qinv=0x ", zp->n, rest + zp->n + zq->n);
+	fprintf(stderr, "\n");
 }
 
 static RSA *public_of(ccrsa_pub_ctx_t k)
