@@ -34,7 +34,7 @@ static os_log_t dflt;
 
 // compose a message the way os_log() does, without sending it
 #define C(fmt, ...) do { uint8_t b_[__builtin_os_log_format_buffer_size(fmt, ##__VA_ARGS__)]; \
-	__builtin_os_log_format(b_, fmt, ##__VA_ARGS__); \
+	errno = 0; __builtin_os_log_format(b_, fmt, ##__VA_ARGS__); \
 	char *s_ = l_send(2, NULL, NULL, 0, &__dso_handle, dflt, 0, fmt, b_, sizeof b_); \
 	printf("%-44s |%s|\n", fmt, s_ ? s_ : "(nil)"); free(s_); } while (0)
 
@@ -157,7 +157,8 @@ static void hooks(void)
 	dbg("created");
 #define L(log, type, fmt, ...) do { uint8_t b_[__builtin_os_log_format_buffer_size(fmt, ##__VA_ARGS__)]; __builtin_os_log_format(b_, fmt, ##__VA_ARGS__); \
 	_os_log_impl(&__dso_handle, log, type, fmt, b_, sizeof b_); } while (0)
-	uint32_t e = os_log_errors_count(), f = os_log_faults_count();
+	uint32_t e = os_log_errors_count();
+	uint32_t f = os_log_faults_count();
 	L(dflt, 0, "hook default %d %{public}s %s", 1, "pub", "priv");
 	L(c, 16, "hook error %{public}@", (void *)0);
 	L(c, 1, "hook info %d", 3);
