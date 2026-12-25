@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BSD-2-Clause
-// Signposts, state dump handlers, metrics.
+// Signposts and state dump handlers.
 #include <errno.h>
 #include <stdarg.h>
 #include <stdlib.h>
@@ -142,94 +142,4 @@ EXPORT void _os_state_request_for_pidlist(const pid_t *pids, uint32_t n)
 		mach_msg(&m.h, MACH_SEND_MSG | MACH_SEND_TIMEOUT, 0x28, 0, 0, 50, 0);
 		mach_port_deallocate(mach_task_self(), p);
 	}
-}
-
-// ---- metrics: values kept in the process, each change traced as a metric tracepoint
-struct OS_os_metric_s {
-	const void *isa; int ref, xref;
-	os_log_t log; const void *dso; const char *name; uint32_t kind;	// 0 unsigned, 1 signed, 2 double
-	uint8_t unit, scale;
-	uint64_t value; double dvalue;
-};
-typedef struct OS_os_metric_s *os_metric_t;
-extern const char OBJC_CLASS_metric[] __asm__("_OBJC_CLASS_$_OS__os_metric");
-extern const char OBJC_CLASS_label[] __asm__("_OBJC_CLASS_$_OS_os_metric_label");
-extern const char OBJC_CLASS_dims[] __asm__("_OBJC_CLASS_$_OS_os_metric_dimensions");
-extern const char OBJC_CLASS_group[] __asm__("_OBJC_CLASS_$_OS_os_metric_group");
-static os_unfair_lock metric_lock = OS_UNFAIR_LOCK_INIT;
-
-static os_metric_t metric_create(void *dso, os_log_t log, const char *name, uint32_t kind)
-{
-	os_metric_t m = _os_object_alloc_realized(OBJC_CLASS_metric, sizeof *m);
-	if (!m) return NULL;
-	m->dso = dso; m->log = log ? log : &_os_log_default; m->name = name; m->kind = kind;
-	return m;
-}
-EXPORT os_metric_t _os_metric_uint64_create_impl(void *dso, os_log_t log, const char *name) { return metric_create(dso, log, name, 0); }
-EXPORT os_metric_t _os_metric_int64_create_impl(void *dso, os_log_t log, const char *name) { return metric_create(dso, log, name, 1); }
-EXPORT os_metric_t _os_metric_double_create_impl(void *dso, os_log_t log, const char *name) { return metric_create(dso, log, name, 2); }
-EXPORT void _os_metric_set_unit_impl(os_metric_t m, uint8_t unit) { m->unit = unit; }
-EXPORT void _os_metric_set_scale_impl(os_metric_t m, uint8_t scale) { m->scale = scale; }
-
-static void metric_emit(os_metric_t m, const void *ret)
-{
-	if (!logd_possible()) return;
-	uint16_t fl; uint32_t pc; uint16_t hi;
-	code_location(m->dso, ret, &fl, &pc, &hi);
-	uint8_t pub[24]; size_t n = 0;
-	memcpy(pub, &pc, 4); n = 4;
-	if (fl & PC_LARGE_OFFSET) { memcpy(pub + n, &hi, 2); n += 2; }
-	if (m->log->sub) { memcpy(pub + n, &m->log->sub->id, 2); n += 2; fl |= F_HAS_SUBSYSTEM; }
-	uint64_t v = m->kind == 2 ? 0 : m->value;
-	if (m->kind == 2) memcpy(&v, &m->dvalue, 8);
-	memcpy(pub + n, &v, 8); n += 8;
-	struct iovec iov = { pub, n };
-	voucher_activity_trace_v_2(STREAM_PERSIST, FTID(NS_METRIC, m->kind == 2, fl, string_offset(m->dso, m->name)), mach_continuous_time(), &iov, n, 0, 0);
-}
-// op 0 add, 1 subtract, 2 set
-#define OP(type, field) do { os_unfair_lock_lock(&metric_lock); if (op == 0) m->field += (type)v; else if (op == 1) m->field -= (type)v; else if (op == 2) m->field = (type)v; \
-	metric_emit(m, __builtin_return_address(0)); os_unfair_lock_unlock(&metric_lock); } while (0)
-EXPORT void _os_metric_uint64_op_impl(os_metric_t m, uint8_t op, uint64_t v) { OP(uint64_t, value); }
-EXPORT void _os_metric_int64_op_impl(os_metric_t m, uint8_t op, int64_t v) { OP(uint64_t, value); }
-EXPORT void _os_metric_double_op_impl(os_metric_t m, uint8_t op, double v) { OP(double, dvalue); }
-EXPORT void _os_metric_reset_impl(os_metric_t m)
-{
-	os_unfair_lock_lock(&metric_lock);
-	m->value = 0; m->dvalue = 0;
-	metric_emit(m, __builtin_return_address(0));
-	os_unfair_lock_unlock(&metric_lock);
-}
-
-// labels and dimensions name a series
-struct OS_os_metric_label_s { const void *isa; int ref, xref; char *text; };
-static struct OS_os_metric_label_s *label(const char *fmt, va_list ap)
-{
-	struct OS_os_metric_label_s *l = _os_object_alloc_realized(OBJC_CLASS_label, sizeof *l);
-	if (l && fmt && vasprintf(&l->text, fmt, ap) < 0) l->text = NULL;
-	return l;
-}
-EXPORT void *_os_metric_label_create_v(const char *fmt, va_list ap) { return label(fmt, ap); }
-EXPORT void *_os_metric_label_create_impl(const char *fmt, ...) { va_list ap; va_start(ap, fmt); void *l = label(fmt, ap); va_end(ap); return l; }
-struct OS_os_metric_dimensions_s { const void *isa; int ref, xref; uint8_t cap, count; void **labels; };
-EXPORT struct OS_os_metric_dimensions_s *os_metric_dimensions_create(uint8_t cap)
-{
-	struct OS_os_metric_dimensions_s *d = _os_object_alloc_realized(OBJC_CLASS_dims, sizeof *d);
-	if (!d) return NULL;
-	d->cap = cap; d->count = 0; d->labels = calloc(cap ? cap : 1, sizeof *d->labels);
-	return d;
-}
-EXPORT bool os_metric_dimensions_add(struct OS_os_metric_dimensions_s *d, void *lbl)
-{
-	if (d->count == d->cap || !lbl) return false;
-	d->labels[d->count++] = os_retain(lbl);
-	return true;
-}
-struct OS_os_metric_group_s { const void *isa; int ref, xref; os_log_t log; void *dims; };
-EXPORT struct OS_os_metric_group_s *os_metric_group_create(const char *subsystem, const char *category, void *dims)
-{
-	struct OS_os_metric_group_s *g = _os_object_alloc_realized(OBJC_CLASS_group, sizeof *g);
-	if (!g) return NULL;
-	g->log = os_log_create(subsystem, category);
-	g->dims = dims ? os_retain(dims) : NULL;
-	return g;
 }

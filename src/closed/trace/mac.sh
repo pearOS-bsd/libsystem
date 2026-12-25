@@ -18,4 +18,10 @@ for s in formats packs enablement hooks activities signposts helpers rtlog backt
 	sed -i '' -E -e 's/[0-9A-F]{8}-[0-9A-F-]{27} \+0x[0-9a-f]+/FRAME/' -e '/^errors /d' a_$s.txt o_$s.txt
 	if diff a_$s.txt o_$s.txt > d_$s.txt; then echo "== $s: same $(wc -l < a_$s.txt | tr -d ' ') lines (exit $a $o)"; else echo "== $s: DIFFERENT (exit $a $o)"; cat d_$s.txt; fail=1; fi
 done
+# metrics: the objects and, through an interposed libdispatch call, the tracepoints
+clang $CFLAGS -o "$O/metric_test" "$R/test/metric_test.c" && clang $CFLAGS -dynamiclib -o "$O/metric_trace.dylib" "$R/test/metric_trace.c" || exit 1
+DYLD_INSERT_LIBRARIES="$O/metric_trace.dylib" ./metric_test /usr/lib/system/libsystem_trace.dylib > a_metrics.txt 2> a_metrics.err; a=$?
+DYLD_INSERT_LIBRARIES="$O/metric_trace.dylib" ./metric_test "$O/libsystem_trace.dylib" > o_metrics.txt 2> o_metrics.err; o=$?
+if [ $a = 0 ] && [ $o = 0 ] && diff a_metrics.txt o_metrics.txt > d_metrics.txt; then echo "== metrics: same $(wc -l < a_metrics.txt | tr -d ' ') lines"
+else echo "== metrics: DIFFERENT (exit $a $o)"; head -20 d_metrics.txt; fail=1; fi
 exit $fail

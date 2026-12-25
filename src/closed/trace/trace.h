@@ -37,7 +37,7 @@ extern uint64_t mach_continuous_time(void);
 
 // ---- firehose tracepoint ids (xnu libkern/firehose)
 enum { NS_ACTIVITY = 2, NS_TRACE = 3, NS_LOG = 4, NS_METADATA = 5, NS_SIGNPOST = 6, NS_METRIC = 8 };
-enum { STREAM_PERSIST, STREAM_SPECIAL, STREAM_DEBUG, STREAM_TRACE, STREAM_SIGNPOST };
+enum { STREAM_PERSIST, STREAM_SPECIAL, STREAM_DEBUG, STREAM_TRACE, STREAM_SIGNPOST, STREAM_METRIC = 7 };
 enum { PC_MAIN_EXE = 1 << 1, PC_SHARED_CACHE = 2 << 1, PC_ABSOLUTE = 4 << 1, PC_UUID_REL = 5 << 1, PC_LARGE_SHARED_CACHE = 6 << 1, PC_LARGE_OFFSET = 0x20 };
 enum { F_HAS_PRIVATE = 0x100, F_HAS_SUBSYSTEM = 0x200, F_HAS_RULES = 0x400, F_HAS_OVERSIZE = 0x800, F_HAS_NAME = 0x8000 };
 #define FTID(ns, type, flags, code) ((uint64_t)(uint8_t)(ns) | (uint64_t)(uint8_t)(type) << 8 | (uint64_t)(uint16_t)(flags) << 16 | (uint64_t)(uint32_t)(code) << 32)

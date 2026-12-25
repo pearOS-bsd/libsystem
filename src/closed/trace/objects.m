@@ -17,15 +17,22 @@ __attribute__((visibility("default"))) @interface OS_os_log : OS_object
 @implementation OS_os_activity
 @end
 
-struct metric_label { const void *isa; int ref, xref; char *text; };
+// the layouts are those of metric.c
+struct metric_label { const void *isa; int ref, xref; void *data; unsigned long long len; void *full; };
 @interface OS__os_metric : OS_object
 @end
 @implementation OS__os_metric
+- (void)_dispose {
+	struct { const void *isa; int ref, xref; void *group, *label, *dims; } *m = (void *)self;
+	if (m->group) os_release(m->group);
+	if (m->label) os_release(m->label);
+	if (m->dims) os_release(m->dims);
+}
 @end
 @interface OS_os_metric_label : OS_object
 @end
 @implementation OS_os_metric_label
-- (void)_dispose { struct metric_label *l = (struct metric_label *)self; free(l->text); }
+- (void)_dispose { struct metric_label *l = (struct metric_label *)self; free(l->data); free(l->full); }
 @end
 @interface OS_os_metric_dimensions : OS_object
 @end
