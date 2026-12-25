@@ -30,6 +30,14 @@ CC1
 	echo "$n: exports $(wc -l < $B/$n/export.list | tr -d ' ') of Apple's $(wc -l < $B/$n/apple.txt | tr -d ' ')"
 	comm -13 $B/$n/defined.txt $B/$n/apple.txt | sed "s/^/$n /" >> $B/missing.txt
 }
+variant() {	# name of-which: the same objects under another install name, exporting what they define of Apple's list for NAME
+	mkdir -p $B/$1
+	sort -u $R/exports/$1.exp > $B/$1/apple.txt
+	comm -12 $B/$2/defined.txt $B/$1/apple.txt > $B/$1/export.list
+	$LD -arch x86_64 -platform_version macos 14.0 14.0 -dylib --error-limit=0 -install_name /usr/lib/system/$1.dylib -compatibility_version 1 -current_version 1 \
+		-undefined dynamic_lookup -exported_symbols_list $B/$1/export.list -o $OUT/usr/lib/system/$1.dylib $B/$2/*.o $LD_EXTRA || return 1
+	echo "$1: exports $(wc -l < $B/$1/export.list | tr -d ' ') of Apple's $(wc -l < $B/$1/apple.txt | tr -d ' ')"
+}
 : > $B/missing.txt
 NAMES="$*"
 for n in libcorecrypto libmacho libsystem_collections libquarantine libcopyfile libremovefile libcommonCrypto libsystem_notify libsystem_dnssd libsystem_coreservices libsystem_sandbox libsystem_darwin libsystem_asl libsystem_configuration libsystem_secinit libsystem_eligibility libsystem_darwindirectory libsystem_symptoms libsystem_networkextension libsystem_containermanager libsystem_featureflags libsystem_sanitizers libsystem_trace libkeymgr libsystem_trial libcache libunc libkxld; do
@@ -37,7 +45,8 @@ for n in libcorecrypto libmacho libsystem_collections libquarantine libcopyfile 
 	case $n in
 	libcorecrypto) O=$R/upstream/openbsd-crypto; U=$R/upstream/bearssl; S0=$R/src/corecrypto
 		sh $R/src/commoncrypto/openssl.sh $W "$CC" "$CFL" $AR /usr/local/llvm21/bin/llvm-ranlib || exit 1
-		LD_EXTRA=$W/openssl/libcrypto.a build libcorecrypto 1 "-I$S0 -I$S0/shim -I$U/inc -I$U/src -I$W/openssl/include -DBR_USE_GETENTROPY=0" $S0/*.c $O/blf.c $O/cast.c $(for f in $(sh $S0/build.sh --bearssl); do echo $U/src/$f.c; done) ;;
+		LD_EXTRA=$W/openssl/libcrypto.a build libcorecrypto 1 "-I$S0 -I$S0/shim -I$U/inc -I$U/src -I$W/openssl/include -DBR_USE_GETENTROPY=0" $S0/*.c $O/blf.c $O/cast.c $(for f in $(sh $S0/build.sh --bearssl); do echo $U/src/$f.c; done)
+		for v in trace noasm; do LD_EXTRA=$W/openssl/libcrypto.a variant libcorecrypto_$v libcorecrypto; done ;;
 	libmacho) build libmacho 1010 "-idirafter $W/cctools/include" $W/cctools/libmacho/arch.c $W/cctools/libmacho/getsecbyname.c $W/cctools/libmacho/getsegbyname.c $W/cctools/libmacho/slot_name.c $W/cctools/libmacho/swap.c $W/cctools/libmacho/get_end.c $W/cctools/libmacho/i386_swap.c ;;
 	libcopyfile) build libcopyfile 223 "-I$R/src/libsystem/include -I$W/copyfile -I$W/Libinfo/membership.subproj -I$W/libsystem-obj/inc -I$B/inc" $W/copyfile/copyfile.c $W/copyfile/xattr_flags.c ;;
 	libremovefile) U=$R/upstream/removefile; build libremovefile 85 "-D__DARWIN_NON_CANCELABLE=1 -I$R/src/libsystem/include -I$R/src/copyfile-removefile/shim -idirafter $X/bsd -I$B/inc -I$U" $U/removefile.c $U/removefile_random.c $U/removefile_rename_unlink.c $U/removefile_sunlink.c $U/removefile_tree_walker.c ;;
