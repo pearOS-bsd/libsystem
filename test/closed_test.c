@@ -18,6 +18,8 @@
 
 typedef void *xpc_object_t;
 extern xpc_object_t xpc_create_from_plist(const void *, size_t);
+extern size_t xpc_array_get_count(xpc_object_t);
+extern const char *xpc_array_get_string(xpc_object_t, size_t);
 extern bool xpc_dictionary_apply(xpc_object_t, bool (^)(const char *, xpc_object_t));
 
 static void *lib;
@@ -480,6 +482,180 @@ cache(void)
 	printf("destroy %d\n", destroy(c));
 }
 
+/*
+ * libsystem_containermanager: the pure parts, the wire formats read by the other side (Apple's library is always loaded too, so what one writes the
+ * other reads), and the calls to the running containermanagerd that only read.
+ */
+typedef struct { unsigned int val[8]; } token_t;
+
+static void
+containermanager_forms(void *writer, void *reader, const char *label)
+{
+	void *(*create)(const unsigned char *, const char *, uint64_t, uint32_t, const char *, const char *, const char *, xpc_object_t,
+	    const char *, bool, bool, const char *, const char *, uint64_t *) = dlsym(writer, "container_object_create");
+	void *(*set)(uint32_t, void **, uint32_t, bool, bool, bool, void *) = dlsym(writer, "container_frozenset_create");
+	size_t (*out)(const void *, void *, size_t) = dlsym(writer, "container_frozenset_copyout_external_bytes");
+	char *(*ser)(void *, size_t *) = dlsym(writer, "container_serialize_copy_serialized_reference");
+	void *(*in)(const void *, size_t, bool) = dlsym(reader, "container_frozenset_create_from_external_bytes");
+	void *(*deser)(const char *, size_t, void **) = dlsym(reader, "container_serialize_copy_deserialized_reference");
+	uint32_t (*count)(const void *) = dlsym(reader, "container_frozenset_get_count");
+	uint32_t (*generation)(const void *) = dlsym(reader, "container_frozenset_get_generation");
+	const char *(*id)(const void *, uint32_t) = dlsym(reader, "container_frozenset_get_identifier_of_container_at_index");
+	const char *(*persona)(const void *, uint32_t) = dlsym(reader, "container_frozenset_get_persona_unique_string_of_container_at_index");
+	const char *(*upc)(const void *, uint32_t) = dlsym(reader, "container_frozenset_get_unique_path_component_of_container_at_index");
+	const char *(*path)(const void *, uint32_t) = dlsym(reader, "container_frozenset_get_path_of_container_at_index");
+	const char *(*creator)(const void *, uint32_t) = dlsym(reader, "container_frozenset_get_creator_of_container_at_index");
+	uint64_t (*cls)(const void *, uint32_t) = dlsym(reader, "container_frozenset_get_container_class_of_container_at_index");
+	uint32_t (*uid)(const void *, uint32_t) = dlsym(reader, "container_frozenset_get_uid_of_container_at_index");
+	bool (*isnew)(const void *, uint32_t) = dlsym(reader, "container_frozenset_get_is_new_of_container_at_index");
+	bool (*transient)(const void *, uint32_t) = dlsym(reader, "container_frozenset_get_is_transient_of_container_at_index");
+	const char *(*oid)(void *) = dlsym(reader, "container_object_get_identifier");
+	const char *(*oupc)(void *) = dlsym(reader, "container_object_get_unique_path_component");
+	uint64_t (*ocls)(void *) = dlsym(reader, "container_object_get_class");
+	void *objects[40], *e = NULL, *o, *s, *copy;
+	unsigned char uuid[16] = { 0 };
+	char name[64], upcs[64], p[96], personaname[32], creator_name[64], *r;
+	static unsigned char bytes[65536];
+	size_t n, length;
+	uint64_t why = 0;
+
+	for (int i = 0; i < 40; i++) {
+		snprintf(name, sizeof(name), "com.example.app%d", i);
+		snprintf(upcs, sizeof(upcs), "UPC-%d", i * i);
+		snprintf(p, sizeof(p), "/private/var/containers/%d", i);
+		uuid[0] = (unsigned char)(i + 1);
+		snprintf(personaname, sizeof(personaname), "PERSONA-%d", i);
+		snprintf(creator_name, sizeof(creator_name), "com.example.creator%d", i);
+		objects[i] = create(uuid, name, 1 + i % 14, 501 + i % 2, p, upcs, personaname, NULL, NULL,
+		    i & 1, i % 7 == 0, p + 9, creator_name, &why);
+	}
+	s = set(7, objects, 40, true, true, true, NULL);
+	n = out(s, bytes, sizeof(bytes));
+	copy = in(bytes, n, false);
+	printf("%s set: %u entries, generation %u\n", label, count(copy), generation(copy));
+	for (uint32_t i = 0; i < count(copy); i += 3)
+		printf("  %llu %u %s %s %s %s %s %d%d\n", (unsigned long long)cls(copy, i), uid(copy, i), id(copy, i), persona(copy, i) ? persona(copy, i) : "-",
+		    upc(copy, i), path(copy, i) ? path(copy, i) : "-", creator(copy, i) ? creator(copy, i) : "-", isnew(copy, i), transient(copy, i));
+	for (int i = 0; i < 40; i += 13) {
+		r = ser(objects[i], &length);
+		printf("%s reference %zu %s\n", label, length, r);
+		o = deser(r, length, &e);
+		if (o) printf("  read %llu %s %s\n", (unsigned long long)ocls(o), oid(o), oupc(o));
+		else printf("  not read\n");
+	}
+}
+
+static void
+containermanager(void)
+{
+	void *apple = dlopen("/usr/lib/system/libsystem_containermanager.dylib", RTLD_NOW | RTLD_LOCAL | RTLD_FIRST);
+	uint64_t (*normalized)(uint64_t) = sym("container_class_normalized");
+	bool (*subdir)(uint64_t) = sym("container_class_supports_data_subdirectory");
+	bool (*randomized)(uint32_t, uint64_t, bool) = sym("container_class_supports_randomized_path");
+	xpc_object_t (*subdirectories)(uint64_t, uint64_t *) = sym("container_subdirectories_for_class");
+	char *(*name)(uint64_t, uint64_t, uint32_t) = sym("_container_notify_copy_notify_name");
+	const char *(*description)(uint64_t) = sym("container_get_error_description");
+	void *(*error)(uint64_t, uint64_t, const char *, int, const char *) = sym("container_error_create_with_message");
+	char *(*text)(void *) = sym("container_error_copy_unlocalized_description");
+	char *(*encode)(const void *, size_t) = sym("container_base64_encode");
+	char *(*decode)(const char *) = sym("container_base64_decode_string");
+	void (*component)(char *, const char *, size_t) = sym("container_fs_add_path_component");
+	const char **classes = sym("CONTAINER_CLASS_NAMES");
+	const uint32_t *system_uid = sym("CONTAINER_SYSTEM_UID"), *install = sym("CONTAINER_INSTALLATION_UID");
+	void *(*query)(void) = sym("container_query_create");
+	void (*query_class)(void *, uint64_t) = sym("container_query_set_class");
+	void (*query_identifiers)(void *, xpc_object_t) = sym("container_query_set_identifiers");
+	void (*query_flags)(void *, uint64_t) = sym("container_query_operation_set_flags");
+	long long (*query_count)(void *) = sym("container_query_count_results");
+	void *(*single)(void *) = sym("container_query_get_single_result");
+	bool (*iterate)(void *, bool (^)(void *)) = sym("container_query_iterate_results_sync");
+	void *(*last)(void *) = sym("container_query_get_last_error");
+	uint64_t (*type)(void *) = sym("container_error_get_type");
+	const char *(*oid)(void *) = sym("container_object_get_identifier");
+	const char *(*opath)(void *) = sym("container_object_get_path");
+	void (*query_free)(void *) = sym("container_query_free");
+	char *(*group)(const char *, uint64_t *) = sym("container_create_or_lookup_app_group_path_by_app_group_identifier");
+	char *(*lookup)(uint64_t, const char *, bool, bool, bool *, uint64_t *) = sym("container_create_or_lookup_path_for_current_user");
+	void *(*lookup_object)(uint64_t, const char *, bool, bool, bool *, uint64_t *) = sym("container_create_or_lookup_for_current_user");
+	xpc_object_t (*personas)(uint64_t *) = sym("container_copy_persona_unique_strings");
+	uint64_t (*usage)(void *, uint64_t *) = sym("container_disk_usage");
+	xpc_object_t (*info)(void *, uint64_t *) = sym("container_copy_info");
+	const char *bytes = "containermanager\x01\x02\xff", *home = getenv("HOME");
+	char path[64], *s;
+
+	for (uint64_t c = 0; c < 16; c++) {
+		uint64_t why = 0;
+		xpc_object_t a = subdirectories(c, &why);
+
+		printf("class %llu %s: %llu %d %d%d%d%d %llu", (unsigned long long)c, classes[c] ? classes[c] : "-", (unsigned long long)normalized(c),
+		    subdir(c), randomized(1, c, false), randomized(2, c, false), randomized(6, c, false), randomized(1, c, true),
+		    (unsigned long long)why);
+		if (a) for (size_t i = 0; i < xpc_array_get_count(a); i++) printf(" %s", xpc_array_get_string(a, i));
+		printf("\n");
+		for (uint64_t e = 0; e < 4 && c > 0 && c < 15; e++) printf("  %s", name(c, e, 501));
+		printf("\n");
+	}
+	printf("uids %u %u\n", *system_uid, *install);
+	for (uint64_t t = 0; t < 171; t++) printf("%s ", description(t));
+	printf("\n%s\n", text(error(3, 38, NULL, 0, NULL)));
+	printf("%s\n", text(error(2, 21, "/tmp/x", 2, "words")));
+	printf("%s\n", text(error(1, 72, NULL, 0, "only a message")));
+	for (size_t n = 1; n < 8; n++) { s = encode(bytes, n); printf("%s=%zu ", s, strlen(decode(s))); }
+	printf("\n");
+	strcpy(path, "/a"); component(path, "/b", sizeof(path)); component(path, "c/", sizeof(path)); printf("%s\n", path);
+	containermanager_forms(lib, apple, "written by it, read by Apple:");
+	containermanager_forms(apple, lib, "written by Apple, read by it:");
+
+	/* the daemon */
+	for (uint64_t c = 0; c < 16; c++) {
+		void *q = query(), *o;
+		long long n;
+
+		if (c >= 1 && c <= 14) query_class(q, c);
+		query_flags(q, 0x900000000ull);
+		n = query_count(q);
+		printf("query %llu: %lld results, error %llu\n", (unsigned long long)c, n, (unsigned long long)type(last(q)));
+		if (n > 0) {
+			__block int shown = 0;
+
+			iterate(q, ^bool(void *r) {
+				printf("  %s %s\n", oid(r), opath(r) ? "has a path" : "no path");
+				return ++shown < 3;
+			});
+			o = single(q);
+			printf("  single %s %llu\n", o ? "yes" : "no", (unsigned long long)type(last(q)));
+		}
+		query_free(q);
+	}
+	{
+		uint64_t why = 0;
+		bool existed = false;
+		void *o;
+
+		s = group("group.com.apple.notes", &why);
+		printf("app group %s %llu\n", s && home ? strstr(s, "Library/") : "-", (unsigned long long)why);
+		s = group(NULL, &why);
+		printf("no app group %p %llu\n", (void *)s, (unsigned long long)why);
+		s = lookup(2, "org.pearos.cmtest", true, false, &existed, &why);
+		why = 0;
+		s = lookup(2, "org.pearos.cmtest", true, false, &existed, &why);
+		printf("data container %s existed %d %llu\n", s ? s + strlen(home) : "-", existed, (unsigned long long)why);
+		s = lookup(2, "org.pearos.cmtest.none", false, false, &existed, &why);
+		printf("missing container %s %llu\n", s ? s : "-", (unsigned long long)why);
+		why = 0;
+		o = lookup_object(2, "org.pearos.cmtest", false, false, &existed, &why);
+		printf("object %s %llu\n", o ? oid(o) : "-", (unsigned long long)why);
+		if (o) {
+			xpc_object_t d = info(o, &why);
+
+			printf("info %d %llu, usage %d %llu\n", d != NULL, (unsigned long long)why, usage(o, &why) > 0, (unsigned long long)why);
+		}
+		why = 0;
+		personas(&why);
+		printf("personas %llu\n", (unsigned long long)why);
+	}
+}
+
 int
 main(int argc, char **argv)
 {
@@ -487,7 +663,7 @@ main(int argc, char **argv)
 		const char *name;
 		void (*run)(void);
 	} tests[] = { { "featureflags", featureflags }, { "secinit", secinit }, { "sanitizers", sanitizers },
-	    { "coreservices", coreservices }, { "quarantine", quarantine }, { "sandbox", sandbox }, { "keymgr", keymgr }, { "trial", trial }, { "cache", cache }, };
+	    { "coreservices", coreservices }, { "quarantine", quarantine }, { "sandbox", sandbox }, { "keymgr", keymgr }, { "trial", trial }, { "cache", cache }, { "containermanager", containermanager }, };
 
 	if (argc < 3 || (lib = dlopen(argv[2], RTLD_NOW | RTLD_LOCAL | RTLD_FIRST)) == NULL) {
 		printf("usage: %s NAME LIBRARY (%s)\n", argv[0], argc < 3 ? "" : dlerror());

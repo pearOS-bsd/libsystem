@@ -34,10 +34,12 @@ The system C library layer (what `/usr/lib/libSystem.B.dylib` is made of): `libs
 | libcache | 34 | 34 | `src/closed/cache`: least recently used eviction (Apple's is adaptive) |
 | libkeymgr | 11 | 11 | `src/closed/keymgr` |
 | libsystem_trial | 6 | 6 | `src/closed/trial` |
-| libsystem_containermanager | 423 | 0 | |
+| libsystem_containermanager | 423 | 349 | `src/closed/containermanager`: the client of containermanagerd (errors, XPC commands, objects, queries with the binary reply set `CSet`, references, notifications, clients, sandbox extensions). Missing: `container_traverse_*`, `container_paths_*`, `container_perfect_hash_*`, log replication and the test seams (used by containermanagerd itself) |
 | libcorecrypto | 1088 | 331 | ours (`src/corecrypto`, BSD-2-Clause, plus BearSSL and OpenBSD ciphers): digests, HMAC, KDFs, random, block cipher modes, GCM/CCM/CMAC/ChaCha20-Poly1305/wrap, DER, number conversion. Not yet: RSA, EC, DH, ccz, curve25519, SRP, HPKE, post-quantum, DRBG. Apple's published source may not be used (review-only licence) |
 
 `libsystem_asl` is Apple's (`upstream/syslog`, unmodified, built by `tools/small-libs.sh`): 219 of 219 exports; `test/asl_test.c` prints the same lines on macOS 26.7.2 and in the full root.  `test/closed-freebsd.sh WORK ROOT [EXPECTED]` runs `test/closed_test.c` in the full root: keymgr, trial and cache print the same lines as Apple's on macOS; sandbox runs to the end, with differences where darwinator has no Sandbox policy.
+
+**libsystem_containermanager**: `test/closed.sh OUT containermanager` prints the same 107 lines as Apple's library on macOS 26.7.2: pure functions, sets and serialised references written by one library and read by the other, and queries to Apple's containermanagerd.  It has only part of Apple's exports, so it must not replace the cache's copy where containermanagerd or its tests run.  Apple's `container_frozenset_create` writes a perfect hash in its string table; ours writes none, which Apple's reader accepts.
 
 `test/closed.sh` compares ours with Apple's (the `closed` job of `.github/workflows/mac.yml`).  On pearOS (Apple's cache under darwinator) featureflags, secinit and sanitizers print the same lines as Apple's; quarantine and coreservices differ in a few lines, to be settled on a Mac.  darwinator loads no "Quarantine" policy and answers success to it, so no file reads as quarantined there.
 
