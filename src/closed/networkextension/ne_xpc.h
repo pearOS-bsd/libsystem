@@ -16,6 +16,7 @@ extern const struct _xpc_dictionary_s _xpc_error_connection_interrupted, _xpc_er
 #define XPC_TYPE_ARRAY		(&_xpc_type_array)
 #define XPC_TYPE_DATA		(&_xpc_type_data)
 #define XPC_TYPE_DICTIONARY	(&_xpc_type_dictionary)
+#define XPC_TYPE_ENDPOINT	(&_xpc_type_endpoint)
 #define XPC_TYPE_ERROR		(&_xpc_type_error)
 #define XPC_TYPE_FD		(&_xpc_type_fd)
 #define XPC_TYPE_STRING		(&_xpc_type_string)
@@ -28,6 +29,8 @@ void xpc_release(xpc_object_t);
 xpc_object_t xpc_copy(xpc_object_t);
 xpc_type_t xpc_get_type(xpc_object_t);
 xpc_object_t xpc_create_from_plist(const void *, size_t);
+void xpc_dictionary_set_mach_send(xpc_object_t, const char *, unsigned int);
+unsigned int xpc_dictionary_copy_mach_send(xpc_object_t, const char *);
 
 xpc_connection_t xpc_connection_create_mach_service(const char *, dispatch_queue_t, uint64_t);
 void xpc_connection_set_target_queue(xpc_connection_t, dispatch_queue_t);

@@ -60,6 +60,8 @@ ne_test_print(xpc_object_t o)
 		printf("\"%s\"", xpc_string_get_string_ptr(o));
 	else if (t == XPC_TYPE_UINT64)
 		printf("u%llu", xpc_uint64_get_value(o));
+	else if (t == XPC_TYPE_INT64 && xpc_int64_get_value(o) == getpid())
+		printf("pid");
 	else if (t == XPC_TYPE_INT64)
 		printf("i%lld", xpc_int64_get_value(o));
 	else if (t == XPC_TYPE_BOOL)
@@ -133,6 +135,27 @@ open_other(const char *path, int flags, ...)
 	return open(path, flags, mode);
 }
 
+/* what the daemon says by itself: the test hands it to the last nesessionmanager connection */
+static xpc_handler_t session_events;
+static dispatch_queue_t event_queue;
+
+static void
+set_handler(xpc_connection_t c, xpc_handler_t h)
+{
+	const char *name = xpc_connection_get_name(c);
+	if (name != NULL && strstr(name, "nesessionmanager") != NULL)
+		session_events = Block_copy(h);
+	xpc_connection_set_event_handler(c, h);
+}
+
+__attribute__((visibility("default"))) void
+ne_test_event(xpc_object_t e, dispatch_queue_t q)
+{
+	if (session_events != NULL)
+		dispatch_sync(q, ^{ session_events(e); });
+}
+
+INTERPOSE(set_handler, xpc_connection_set_event_handler)
 INTERPOSE(open_other, open)
 INTERPOSE(send_sync, xpc_connection_send_message_with_reply_sync)
 INTERPOSE(send_reply, xpc_connection_send_message_with_reply)

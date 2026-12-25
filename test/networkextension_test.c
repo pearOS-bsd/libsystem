@@ -646,6 +646,198 @@ uuids(void)
 	unlink(path);
 }
 
+/* ---- sessions: the interposer is nesessionmanager ---- */
+
+static int session_mode;
+
+static xpc_object_t
+manager_reply(xpc_object_t request)
+{
+	int64_t command = xpc_dictionary_get_int64(request, "SessionCommandType");
+	int64_t client = xpc_dictionary_get_int64(request, "SessionClientType");
+
+	if (session_mode == 0)
+		return NULL;	/* the connection is gone */
+	xpc_object_t r = xpc_dictionary_create(NULL, NULL, 0);
+	if (session_mode == 1)
+		return r;
+	if (command == 1)
+		xpc_dictionary_set_int64(r, "SessionStatus", session_mode);
+	if (command == 4) {
+		if (session_mode == 3)
+			xpc_dictionary_set_string(r, "SessionPrimaryPluginEndpoint", "no");
+	}
+	if (command == 6 || command == 7) {
+		const char *key = command == 6 ? "SessionInfo" : "SessionAppPushSendMessageResult";
+		xpc_object_t info = xpc_dictionary_create(NULL, NULL, 0);
+		xpc_dictionary_set_int64(info, "n", session_mode);
+		if (session_mode == 3)
+			xpc_dictionary_set_string(r, key, "not a dictionary");
+		else
+			xpc_dictionary_set_value(r, key, info);
+	}
+	if (client == 3 && session_mode != 3) {
+		unsigned char u[16] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16 };
+		xpc_dictionary_set_uuid(r, "MachOUUID", u);
+	}
+	if (client == 4)
+		xpc_dictionary_set_bool(r, "DeviceCommunicationExceptionResult", session_mode != 3);
+	return r;
+}
+
+static void
+settle(dispatch_queue_t q)
+{
+	usleep(100000);
+	dispatch_sync(q, ^{});
+	usleep(20000);
+}
+
+static void
+session(void)
+{
+	void (*set_reply)(xpc_object_t (*)(xpc_object_t)) = dlsym(RTLD_DEFAULT, "ne_test_set_reply");
+	void (*event)(xpc_object_t, dispatch_queue_t) = dlsym(RTLD_DEFAULT, "ne_test_event");
+	print_object = dlsym(RTLD_DEFAULT, "ne_test_print");
+	if (set_reply == NULL) {
+		printf("no interposer\n");
+		return;
+	}
+	set_reply(manager_reply);
+	F(void *, session_create, const unsigned char *, int);
+	F(void, session_retain, void *);
+	F(void, session_release, void *);
+	F(void, session_cancel, void *);
+	F(void, session_set_event_handler, void *, dispatch_queue_t, void (^)(int, void *));
+	F(int, session_get_type, void *);
+	F(void, session_get_configuration_id, void *, unsigned char *);
+	F(void, session_get_status, void *, dispatch_queue_t, void (^)(int));
+	F(void, session_get_info, void *, int, dispatch_queue_t, void (^)(xpc_object_t));
+	F(void, session_get_info2, void *, int, bool, dispatch_queue_t, void (^)(xpc_object_t));
+	F(void, session_local_communication_send_info, void *, int, xpc_object_t, dispatch_queue_t,
+	    void (^)(xpc_object_t));
+	F(void, session_establish_ipc, void *, dispatch_queue_t, void (^)(xpc_object_t));
+	F(void, session_send_barrier, void *);
+	F(bool, session_copy_security_session_info, void *, unsigned *, unsigned *);
+	F(void, session_start, void *);
+	F(void, session_start_with_options, void *, xpc_object_t);
+	F(void, session_start_on_behalf_of, void *, xpc_object_t, unsigned, unsigned, unsigned, unsigned, int);
+	F(void, session_stop, void *);
+	F(void, session_fetch_server_parameters, void *);
+	F(void, session_reset_cache, void *);
+	F(void, session_stop_all_with_plugin_type, const char *, dispatch_queue_t, void (^)(void));
+	F(bool, session_manager_is_running, void);
+	F(bool, session_manager_has_active_sessions, void);
+	F(bool, session_disable_restrictions, void);
+	F(bool, session_map_interface_to_provider_uuid, const char *, unsigned char *);
+	F(bool, session_set_device_communication_exception, bool);
+
+	dispatch_queue_t q = dispatch_queue_create("test", NULL);
+	printf("manager %d %d %d\n", session_manager_is_running(), session_manager_has_active_sessions(),
+	    session_disable_restrictions());
+
+	unsigned char id[16] = { 9, 9, 9 }, out[16];
+	void *s = session_create(id, 1), *t = session_create(id, 1), *o = session_create(id, 2);
+	printf("handles %d %d %d types %d %d\n", s != NULL, s != t, s != o, session_get_type(s), session_get_type(o));
+	session_get_configuration_id(s, out);
+	printf("id %d\n", memcmp(id, out, 16));
+	session_retain(s);
+	session_release(s);
+
+	void (^status)(int) = ^(int v) { printf("status %d\n", v); };
+	void (^info)(xpc_object_t) = ^(xpc_object_t v) {
+		printf("info ");
+		print_object(v);
+		printf("\n");
+	};
+	session_mode = 3;
+	session_set_event_handler(s, q, ^(int e, void *d) { printf("s event %d %d\n", e, d != NULL); });
+	settle(q);
+	session_set_event_handler(t, q, ^(int e, void *d) { printf("t event %d %d\n", e, d != NULL); });
+	settle(q);
+
+	for (session_mode = 1; session_mode < 6; session_mode++) {
+		printf("== mode %d\n", session_mode);
+		session_get_status(s, q, status);
+		settle(q);
+		session_get_status(t, q, status);
+		settle(q);
+		session_get_info(s, 2, q, info);
+		settle(q);
+		xpc_object_t options = xpc_dictionary_create(NULL, NULL, 0);
+		xpc_dictionary_set_bool(options, "o", true);
+		session_get_info2(s, 3, session_mode & 1, q, info);
+		settle(q);
+		session_local_communication_send_info(s, 4, options, q, info);
+		settle(q);
+		session_local_communication_send_info(s, 4, NULL, q, info);
+		settle(q);
+		session_establish_ipc(s, q, info);
+		settle(q);
+		unsigned b = 7, a = 7;
+		printf("security %d", session_copy_security_session_info(s, &b, &a));
+		printf(" %u %u\n", b, a);
+		printf("map %d", session_map_interface_to_provider_uuid("utun3", out));
+		printf(" %02x%02x\n", out[0], out[15]);
+		printf("exception %d\n", session_set_device_communication_exception(session_mode & 1));
+		session_start(s);
+		settle(q);
+		session_get_status(s, q, status);
+		settle(q);
+		session_start_on_behalf_of(s, options, 0, 0, 501, 20, 1234);
+		settle(q);
+		session_stop(s);
+		settle(q);
+		session_stop(s);
+		settle(q);
+		session_start_with_options(s, options);
+		settle(q);
+		session_fetch_server_parameters(s);
+		session_reset_cache(s);
+		session_send_barrier(s);
+		settle(q);
+		session_stop_all_with_plugin_type("x", q, ^{ printf("stopped all\n"); });
+		settle(q);
+	}
+	printf("null map %d\n", session_map_interface_to_provider_uuid(NULL, out));
+
+	dispatch_queue_t mine = dlsym(RTLD_DEFAULT, "ne_test_set_reply") ? dispatch_queue_create("events", NULL) : NULL;
+	session_mode = 3;
+	for (int64_t type = 0; type < 5; type++) {
+		printf("== notification %lld\n", (long long)type);
+		xpc_object_t e = xpc_dictionary_create(NULL, NULL, 0);
+		xpc_dictionary_set_int64(e, "SessionNotificationType", type);
+		event(e, mine);
+		settle(q);
+	}
+	/* the last connection made is the one of the other type's session */
+	session_set_event_handler(o, q, ^(int e, void *d) { printf("o event %d %d\n", e, d != NULL); });
+	settle(q);
+	session_get_status(o, q, status);
+	settle(q);
+	printf("== connection invalid\n");
+	session_start(o);
+	settle(q);
+	event((xpc_object_t)XPC_ERROR_CONNECTION_INVALID, mine);
+	settle(q);
+	session_get_status(o, q, status);
+	settle(q);
+
+	printf("== cancel\n");
+	session_cancel(s);
+	session_cancel(s);
+	session_cancel(NULL);
+	settle(q);
+	session_set_event_handler(t, q, NULL);
+	session_cancel(t);
+	settle(q);
+	session_release(s);
+	session_release(t);
+	session_release(o);
+	settle(q);
+	printf("end\n");
+}
+
 int
 main(int argc, char **argv)
 {
@@ -659,7 +851,8 @@ main(int argc, char **argv)
 		void (*run)(void);
 	} sections[] = { { "trie", trie }, { "simple", simple }, { "sockets", sockets },
 	    { "data", data }, { "helper", helper },
-	    { "uuids", uuids } };
+	    { "uuids", uuids },
+	    { "session", session } };
 	for (size_t i = 0; i < sizeof(sections) / sizeof(sections[0]); i++)
 		if (strcmp(argv[1], "all") == 0 || strcmp(argv[1], sections[i].name) == 0)
 			sections[i].run();
