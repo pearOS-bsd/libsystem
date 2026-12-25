@@ -55,4 +55,11 @@ int cced448_make_pub(struct ccrng_state *, uint8_t *pk, const uint8_t *sk);
 int cced448_make_key_pair(struct ccrng_state *, uint8_t *pk, uint8_t *sk);
 int cced448_sign(struct ccrng_state *, uint8_t *sig, size_t, const void *, const uint8_t *pk, const uint8_t *sk);
 int cced448_verify(size_t, const void *, const uint8_t *sig, const uint8_t *pk);
+
+/* ---- cclr ---- */
+struct cclr_ctx;
+int cclr_aes_init(struct cclr_ctx *, const struct ccmode_ecb *, const void *ecb_ctx, size_t bits, size_t rounds);
+size_t cclr_block_nbytes(const struct cclr_ctx *);
+int cclr_encrypt_block(const struct cclr_ctx *, size_t nbytes, void *out, const void *in);
+int cclr_decrypt_block(const struct cclr_ctx *, size_t nbytes, void *out, const void *in);
 #endif

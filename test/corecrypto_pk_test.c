@@ -23,6 +23,7 @@ static uint8_t in[4096], out[8192], back[4096];
 #include "corecrypto_pk_curves.h"
 #include "corecrypto_pk_ec.h"
 #include "corecrypto_pk_rsa.h"
+#include "corecrypto_pk_misc.h"
 
 int main(void)
 {
@@ -35,6 +36,8 @@ int main(void)
 	curves();
 	ec();
 	rsa();
+	lr();
+	ec_more();
 	printf("end\n");
 	return 0;
 }

@@ -50,6 +50,7 @@ int ccec_make_pub(size_t bits, size_t xlen, const uint8_t *x, size_t ylen, const
 int ccec_make_priv(size_t bits, size_t xlen, const uint8_t *x, size_t ylen, const uint8_t *y, size_t klen, const uint8_t *k, ccec_full_ctx_t);
 
 int ccec_generate_key(ccec_const_cp_t, struct ccrng_state *, ccec_full_ctx_t);
+int ccec_generate_key_deterministic(ccec_const_cp_t, size_t entropy_len, const uint8_t *entropy, struct ccrng_state *, uint32_t flags, ccec_full_ctx_t);
 int ccec_generate_key_fips(ccec_const_cp_t, struct ccrng_state *, ccec_full_ctx_t);
 int ccec_sign(ccec_full_ctx_t, size_t dlen, const uint8_t *digest, size_t *siglen, uint8_t *sig, struct ccrng_state *);
 int ccec_verify(ccec_pub_ctx_t, size_t dlen, const uint8_t *digest, size_t siglen, const uint8_t *sig, bool *valid);
@@ -60,4 +61,11 @@ int ccec_compute_key(ccec_full_ctx_t, ccec_pub_ctx_t, size_t *len, uint8_t *out)
 typedef struct { const uint8_t *oid; } ccoid_t;
 int ccec_der_import_priv_keytype(size_t len, const uint8_t *der, ccoid_t *oid, size_t *n);
 int ccec_der_import_priv(ccec_const_cp_t, size_t len, const uint8_t *der, ccec_full_ctx_t);
+
+/* DER readers of der.c */
+bool ccder_blob_decode_sequence_tl(ccder_read_blob *, ccder_read_blob *);
+bool ccder_blob_decode_range(ccder_read_blob *, ccder_tag, ccder_read_blob *);
+bool ccder_blob_decode_uint64(ccder_read_blob *, uint64_t *);
+bool ccder_blob_decode_oid(ccder_read_blob *, const uint8_t **);
+bool ccder_blob_decode_bitstring(ccder_read_blob *, ccder_read_blob *, size_t *);
 #endif

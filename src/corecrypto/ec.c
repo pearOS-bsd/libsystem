@@ -255,6 +255,116 @@ int ccec_compact_generate_key(ccec_const_cp_t cp, struct ccrng_state *rng, ccec_
 	return e;
 }
 
+/* flags, as macOS 26.7.2 reads them: all of 0x19 = candidates tested (FIPS 186-4 B.4.2), else 1 = extra random bits (B.4.1), else 4 = the older
+ * "take the words and subtract the order once"; with 1 and 8 the key is turned into the one with the smaller y */
+int ccec_generate_key_deterministic(ccec_const_cp_t cp, size_t len, const uint8_t *entropy, struct ccrng_state *rng, uint32_t flags, ccec_full_ctx_t key)
+{
+	const struct cczp *q = ec_zq(cp);
+	size_t pb = 8 * ((cp->bitlen + 62) / 64), qb = 8 * ((q->bitlen + 63) / 64);
+	BIGNUM *o = bn_of(q->ccn, q->n), *k = BN_new(), *lim = BN_new();
+	BN_CTX *c = BN_CTX_new();
+	uint8_t r[8 * EC_MAX_N];
+	int e = 0;
+	(void)rng;	/* macOS uses it only to blind */
+	key->cp = cp;
+	BN_copy(lim, o);
+	BN_sub_word(lim, 1);
+	if ((flags & 0x19) == 0x19) {
+		if (len < pb || len - pb < 10 * qb) e = -10;
+		else {
+			const uint8_t *p = entropy + pb;
+			size_t left = len - pb;
+			e = -15;
+			for (int i = 0; i < 100 && e == -15; i++, p += qb, left -= qb) {
+				if (left < qb) { e = -10; break; }
+				memcpy(r, p, qb);
+				BN_lebin2bn(r, (int)qb, k);
+				if (BN_num_bits(k) > (int)q->bitlen) BN_mask_bits(k, (int)q->bitlen);
+				if (BN_cmp(k, lim) < 0) e = BN_add_word(k, 1) ? 0 : CCERR_INTERNAL;
+			}
+		}
+	} else if (flags & 1) {
+		if (len < (q->bitlen + 71) / 8) e = -20;
+		else if (len > 128) e = CCERR_PARAMETER;
+		else {
+			BN_bin2bn(entropy, (int)len, k);
+			if (!BN_mod(k, k, lim, c) || !BN_add_word(k, 1)) e = CCERR_INTERNAL;
+		}
+	} else if (flags & 4) {
+		if (len < 8 * cp->n) e = -20;
+		else {
+			BN_lebin2bn(entropy, (int)(8 * cp->n), k);
+			if (BN_num_bits(k) > (int)q->bitlen) BN_mask_bits(k, (int)q->bitlen);
+			if (BN_cmp(k, o) >= 0) BN_sub(k, k, o);
+		}
+	} else
+		e = -21;
+	if (!e) e = set_private(key, k);
+	if (!e && (flags & 9) == 9 && smaller_y(key)) {
+		BN_sub(k, o, k);
+		words_of(ec_k(key), cp->n, k);
+	}
+	cc_clear(sizeof r, r);
+	BN_clear_free(k);
+	BN_free(o);
+	BN_free(lim);
+	BN_CTX_free(c);
+	return e;
+}
+
+/* an ECPrivateKey (RFC 5915): SEQUENCE { 1, OCTET STRING k, [0] oid OPTIONAL, [1] BIT STRING point OPTIONAL } */
+static bool der_bits(ccder_read_blob *r, const uint8_t **bits, size_t *count)
+{
+	ccder_read_blob b;
+	if (!ccder_blob_decode_bitstring(r, &b, count)) return false;
+	*bits = b.der;
+	return true;
+}
+#define DER_CONTEXT(n) ((ccder_tag)0xa0 << 56 | (n))
+static bool der_eckey(size_t len, const uint8_t *der, const uint8_t **k, size_t *klen, const uint8_t **oid, const uint8_t **pub, size_t *bits)
+{
+	ccder_read_blob in = { der, der + len }, seq, r, o;
+	uint64_t v;
+	if (!ccder_blob_decode_sequence_tl(&in, &seq) || !ccder_blob_decode_uint64(&seq, &v) || v != 1 ||
+	    !ccder_blob_decode_range(&seq, 4, &r)) return false;
+	*k = r.der;
+	*klen = (size_t)(r.der_end - r.der);
+	*oid = *pub = NULL;
+	*bits = 0;
+	ccder_read_blob at = seq;
+	if (ccder_blob_decode_range(&at, DER_CONTEXT(0), &r)) {
+		o = r;
+		if (!ccder_blob_decode_oid(&o, oid)) return false;
+		seq = at;
+	}
+	at = seq;
+	if (ccder_blob_decode_range(&at, DER_CONTEXT(1), &r) && !der_bits(&r, pub, bits)) return false;
+	return true;
+}
+
+int ccec_der_import_priv_keytype(size_t len, const uint8_t *der, ccoid_t *oid, size_t *n)
+{
+	const uint8_t *k, *o, *pub;
+	size_t klen, bits;
+	if (!der_eckey(len, der, &k, &klen, &o, &pub, &bits)) return -1;
+	oid->oid = o;
+	*n = klen;
+	return 0;
+}
+
+int ccec_der_import_priv(ccec_const_cp_t cp, size_t len, const uint8_t *der, ccec_full_ctx_t key)
+{
+	const uint8_t *k, *o, *pub;
+	size_t klen, bits, b = ec_bytes(cp);
+	key->cp = cp;
+	if (!der_eckey(len, der, &k, &klen, &o, &pub, &bits) || klen != b || ccn_read_uint(cp->n, ec_k(key), klen, k)) return -1;
+	if (pub && bits / 8 >= 2 * b + 1) return ccec_import_pub(cp, bits / 8, pub, key) ? -1 : 0;
+	BIGNUM *d = bn_of(ec_k(key), cp->n);
+	int e = set_private(key, d);
+	BN_clear_free(d);
+	return e;
+}
+
 static EC_KEY *eckey_of(ccec_pub_ctx_t key, int private)
 {
 	EC_GROUP *g = group_of(key->cp);
