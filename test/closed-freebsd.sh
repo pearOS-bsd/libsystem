@@ -11,7 +11,7 @@ nocache_require || exit 1
 [ -x "$E/closed_test" ] || { echo "usage: $0 WORK ROOT EXPECTED"; exit 1; }
 NAMES=${NAMES:-featureflags secinit sanitizers coreservices quarantine sandbox keymgr trial cache containermanager eligibility darwindirectory symptoms networkextension unc compiler_rt kxld}
 mkdir -p $ROOT/tmp $ROOT/dev $ROOT/usr/local/bin
-cp $E/closed_test $E/symptoms_test $E/networkextension_test $E/compiler_rt_test $E/kxld_test $E/kxld_dep.kext $E/kxld_test.kext $ROOT/usr/local/bin/
+cp $E/policy_test $E/closed_test $E/symptoms_test $E/networkextension_test $E/compiler_rt_test $E/kxld_test $E/kxld_dep.kext $E/kxld_test.kext $ROOT/usr/local/bin/
 cp $E/symptoms_interpose.dylib $E/networkextension_interpose.dylib $ROOT/tmp/
 mounted=; mount | grep -q " $ROOT/dev " || { mount -t devfs devfs $ROOT/dev && mounted=1; }
 bad=0
@@ -30,6 +30,17 @@ for n in $NAMES; do
 	loaded_ours $ROOT $ROOT/tmp/loaded.log || bad=1
 	if cmp -s $E/$n.apple $ROOT/tmp/$n.ours; then echo "  same as macOS"; else
 		bad=1; echo "  differences from macOS: $(diff $E/$n.apple $ROOT/tmp/$n.ours | grep -c '^[<>]')"; diff $E/$n.apple $ROOT/tmp/$n.ours | head -20
+	fi
+done
+# the Quarantine and Sandbox policies of darwinator and our libsandbox
+for s in compile quarantine apply; do
+	rm -f $ROOT/tmp/loaded.log
+	DYLD_PRINT_LIBRARIES=1 DYLD_PRINT_TO_FILE=/tmp/loaded.log timeout 120 chroot $ROOT /usr/local/bin/policy_test $s > $ROOT/tmp/policy_$s.ours 2>/dev/null; st=$?
+	echo "policy $s: status $st, $(wc -l < $ROOT/tmp/policy_$s.ours | tr -d ' ') lines"
+	[ $st = 0 ] || bad=1
+	loaded_ours $ROOT $ROOT/tmp/loaded.log || bad=1
+	if cmp -s $E/policy_$s.apple $ROOT/tmp/policy_$s.ours; then echo "  same as macOS"; else
+		bad=1; echo "  differences from macOS: $(diff $E/policy_$s.apple $ROOT/tmp/policy_$s.ours | grep -c '^[<>]')"; diff $E/policy_$s.apple $ROOT/tmp/policy_$s.ours | head -40
 	fi
 done
 nocache_require || bad=1

@@ -18,6 +18,14 @@ $CC $A -w -o $OUT/compiler_rt_test $R/test/compiler_rt_test.c || exit 1
 $CC $A -w -o $OUT/kxld_test $R/test/kxld_test.c || exit 1
 K="$A -mkernel -fno-builtin -static -nostdlib -Wl,-kext -I$(xcrun --show-sdk-path)/usr/include"
 $CC $K -DDEPENDENCY -o $OUT/kxld_dep.kext $R/test/kxld_kext.c && $CC $K -o $OUT/kxld_test.kext $R/test/kxld_kext.c || exit 1
+# test/policy_test.c: the kernel's Quarantine and Sandbox policies and libsandbox.  Apple's lines are recorded for closed-freebsd.sh, and our
+# libsandbox is compared here (only the compiler: applying a profile asks the kernel)
+$CC $A -w -o $OUT/policy_test $R/test/policy_test.c || exit 1
+$CC $A -w -dynamiclib -undefined dynamic_lookup -install_name $OUT/ours_libsandbox.dylib -o $OUT/ours_libsandbox.dylib $R/src/closed/libsandbox/libsandbox.c || exit 1
+for s in compile quarantine apply; do $OUT/policy_test $s > $OUT/policy_$s.apple 2>/dev/null || exit 1; done
+$OUT/policy_test compile $OUT/ours_libsandbox.dylib > $OUT/policy_compile.ours 2>/dev/null
+if cmp -s $OUT/policy_compile.apple $OUT/policy_compile.ours; then echo "libsandbox: the same $(wc -l < $OUT/policy_compile.apple | tr -d ' ') lines"
+else echo "libsandbox: DIFFERENT"; diff $OUT/policy_compile.apple $OUT/policy_compile.ours; fi
 bad=0
 for n in $NAMES; do
 	# libcompiler_rt and libkxld are upstream code that tools/full.sh builds on FreeBSD: here only Apple's lines are recorded
