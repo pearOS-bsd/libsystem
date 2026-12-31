@@ -333,6 +333,18 @@ int main(int argc, char **argv)
 		if (cp == 0) { _atexit_receipt(); exit(0xad); }
 		CHECK("exit(0xad) after _atexit_receipt exits with 173 (no handler without the App Store category)", cp > 0 && waitpid(cp, &st, 0) == cp && WIFEXITED(st) && WEXITSTATUS(st) == 0xad);
 	}
+	{	/* confstr's per user directories come from _dirhelper (libsystem_coreservices, only in the full root), as on macOS */
+		char *(*name)(uid_t, int, char *, size_t) = dlsym(RTLD_DEFAULT, "__user_local_dirname");
+		char d[1024], c[1024];
+		if (name && name(geteuid(), 0, d, sizeof d)) {
+			/* the user's directory, which dirhelper(8) makes: /var/folders/xx/yyy/ above "0/" */
+			for (char *s = strchr(d + 1, '/'); s; s = strchr(s + 1, '/')) { *s = 0; mkdir(d, 0755); *s = '/'; }
+			for (int n = 65536; n <= 65538; n++) {	/* _CS_DARWIN_USER_DIR, _TEMP_DIR, _CACHE_DIR */
+				size_t len = confstr(n, c, sizeof c);
+				CHECK("confstr gives the per user directory", len > 1 && len == strlen(c) + 1 && strncmp(c, d, strlen(d) - 2) == 0);
+			}
+		}
+	}
 	printf("%d check(s) failed\n", failed);
 	return failed;
 }
