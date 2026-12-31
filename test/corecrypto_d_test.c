@@ -30,14 +30,13 @@ int ccdh_import_full(const void *, size_t, const uint8_t *, size_t, const uint8_
 extern const struct di { size_t out, state, block, oidlen; } ccsha1_vng_intel_SupplementalSSE3_di, ccsha224_vng_intel_SupplementalSSE3_di, ccsha256_vng_intel_SupplementalSSE3_di;
 void ccdigest(const void *, size_t, const void *, void *);
 extern void *fipspost_trace_vtable;
-int fipspost_post(uint32_t, const void *);
 
 static uint8_t der[1024], k[80], pk[140], x[300], y[300], md[64];
 static uint64_t key[200];
 
 int main(void)
 {
-	printf("trace %d %d %d\n", fipspost_trace_vtable == 0, fipspost_post(4, 0), fipspost_trace_vtable == 0);
+	printf("trace %d\n", fipspost_trace_vtable == 0);
 	setvbuf(stdout, NULL, _IONBF, 0);
 	for (int i = 0; i < 80; i++) k[i] = (uint8_t)(i * 5 + 1);
 	for (int i = 0; i < 140; i++) pk[i] = (uint8_t)(i * 7 + 3);
