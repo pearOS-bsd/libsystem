@@ -53,6 +53,8 @@ extern void _libtrace_init(void) __attribute__((weak_import)), _libtrace_fork_ch
 extern void _libsecinit_initializer(void) __attribute__((weak_import));
 extern void _container_init(const char *envp[]) __attribute__((weak_import));
 extern void __libdarwin_init(const char *envp[], const char *apple[], const struct ProgramVars *) __attribute__((weak_import));
+/* libsystem_coreservices: confstr(3) asks it for the _CS_DARWIN_USER_* directories, through the pointer Libc is given here */
+extern char *_dirhelper(int, char *, size_t) __attribute__((weak_import));
 
 static void atfork_prepare(unsigned int flags, ...)
 {
@@ -84,7 +86,7 @@ libSystem_initializer(int argc, const char *argv[], const char *envp[], const ch
 		.pthread_clear_qos_tsd = _pthread_clear_qos_tsd,
 	};
 	static const struct _libpthread_functions pthread_funcs = { .version = 2, .exit = exit, .malloc = malloc, .free = free };
-	static const struct _libc_functions libc_funcs = { .version = 2, .atfork_prepare_v2 = atfork_prepare, .atfork_parent_v2 = atfork_parent, .atfork_child_v2 = atfork_child };
+	static const struct _libc_functions libc_funcs = { .version = 2, .dirhelper = _dirhelper, .atfork_prepare_v2 = atfork_prepare, .atfork_parent_v2 = atfork_parent, .atfork_child_v2 = atfork_child };
 
 	(void)argc; (void)argv;
 	__libkernel_init(&kernel_funcs, envp, apple, vars);
