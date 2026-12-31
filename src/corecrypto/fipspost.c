@@ -8,7 +8,7 @@
 
 int ccgcm_one_shot(const struct ccmode_gcm *, size_t, const void *, size_t, const void *, size_t, const void *, size_t, const void *, void *, size_t, void *);
 
-void *fipspost_trace_vtable[4];
+void *fipspost_trace_vtable;	/* one pointer, NULL (macOS 26.7.2: 8 zero bytes in __DATA) */
 
 static int sha(void)
 {

@@ -79,5 +79,9 @@ jobs:
             grep -E "exports|^full root" build.log
             awk '$1 ~ /^libsystem_(kernel|platform|pthread|c|info|m|malloc)$/ && $2 != $4 { print "export gap: " $0; bad = 1 } END { exit bad }' build.log
             test ! -s /tmp/root/usr/lib/system/imports-missing.txt || { cat /tmp/root/usr/lib/system/imports-missing.txt; exit 1; }
+            # libcorecrypto: every name of macOS 26.7.2 is in the built library's export trie
+            /usr/local/llvm21/bin/llvm-objdump --macho --exports-trie /tmp/root/usr/lib/system/libcorecrypto.dylib | awk '$1 ~ /^0x/ { print $2 }' | sort -u > cc.have
+            cc_gap="$(sort -u libsystem/exports/libcorecrypto.exp | comm -23 - cc.have)"
+            test -z "$cc_gap" || { echo "libcorecrypto export gap:" $cc_gap; exit 1; }
             sudo sysctl kern.darwinator.dyld=1 kern.darwinator.use_cache=0
             sudo sh libsystem/test/run.sh /tmp/oss /tmp/root
