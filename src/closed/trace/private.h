@@ -31,7 +31,23 @@ HIDDEN void os_trace_commpage_setup(void);
 // preferences, as read from the files
 struct log_prefs { int level, persist, privacy, signpost; };
 HIDDEN void prefs_for(const char *subsystem, const char *category, struct log_prefs *);
-HIDDEN xpc_object_t logd_pipe_send(xpc_object_t), diagnosticd_pipe_copy(void);
+HIDDEN xpc_object_t logd_pipe_send(xpc_object_t);
+HIDDEN void diagnosticd_pipe_send(xpc_object_t);
+
+// live streaming (stream.c): one message, or an activity (type 0x201), as diagnosticd gets it
+struct stream_message {
+	uint32_t type;				// 0x400 log message, 0x201 activity create
+	uint64_t trace_id, stamp, activity;	// activity: the new one (0: the current one)
+	const void *dso, *ret;
+	uint32_t format_offset;
+	const char *format, *subsystem, *category;
+	const void *pub, *priv;
+	size_t publen, privlen;
+	uint8_t ttl, persisted;
+};
+HIDDEN bool stream_possible(void);
+HIDDEN uint64_t stream_bits(const char *subsystem, const char *category);
+HIDDEN void stream_send(const struct stream_message *);
 
 // libxpc
 extern xpc_object_t xpc_create_from_plist(const void *, size_t);

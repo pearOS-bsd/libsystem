@@ -42,6 +42,11 @@ static voucher_t create(void *dso, const char *desc, os_activity_t parent, uint3
 	size_t n = put_location(pub, dso, ret, &fl);
 	uint64_t ftid = FTID(NS_ACTIVITY, 1 /* create */, fl, desc ? string_offset(dso, desc) : 0);
 	voucher_t v = voucher_activity_create_with_data_2(&ftid, base, flags, pub, n, 0);
+	if (v && stream_possible()) {
+		struct stream_message m = { .type = 0x201, .trace_id = ftid, .stamp = mach_continuous_time(), .activity = voucher_get_activity_id(v, NULL),
+			.dso = dso, .ret = ret, .format_offset = desc ? string_offset(dso, desc) : 0, .format = desc };
+		stream_send(&m);
+	}
 	return v;
 }
 

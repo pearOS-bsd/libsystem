@@ -186,6 +186,13 @@ EXPORT char *os_log_copy_decorated_message(uint8_t type, os_log_message_t m)
 // ---- enablement
 static uint32_t live_mode(void) { return trace_mode() | trace_commpage(); }
 
+// the level a streaming client asks of this log (its messages: bit 2 of the types)
+static uint32_t stream_mode(os_log_t l)
+{
+	uint64_t b = stream_bits(l->sub ? l->sub->names : NULL, l->sub ? l->sub->names + l->sub->sublen : NULL);
+	return (b >> 16) & 4 ? (uint32_t)(b >> 32) : 0;
+}
+
 static bool hook_wants(uint8_t type)
 {
 	if (!hook || !(hook_level < 3 || hook_level == 0x10 || hook_level == 0x11)) return false;
@@ -200,6 +207,7 @@ static bool type_enabled(os_log_t l, uint8_t type)
 	if (hook_wants(type)) return true;
 	unsigned e = l->prefs & PREF_ENABLE_MASK;
 	if (e == PREF_ENABLE_OFF) return false;
+	if ((type == 1 || type == 2) && (stream_mode(l) & (type == 2 ? MODE_DEBUG : MODE_INFO | MODE_DEBUG))) return true;
 	firehose_activity_id_t aid;
 	switch (type) {
 	case 2:
@@ -350,6 +358,12 @@ void log_emit(struct emit_args *a)
 		uint64_t ftid = FTID(a->ns ? a->ns : NS_LOG, a->type, flags, fmtoff);
 		if (logd_possible() && g_client_type != 2 && publen + privlen < 3000)
 			voucher_activity_trace_v_2(stream, ftid, stamp, iov, publen, privlen, pthread_getspecific(unreliable_key) ? 1 : 0);
+		if ((a->ns == NS_LOG || !a->ns) && stream_possible()) {
+			struct stream_message m = { .type = 0x400, .trace_id = ftid, .stamp = stamp, .dso = a->dso, .ret = a->ret, .format_offset = fmtoff,
+				.format = a->fmt, .subsystem = hook_subsystem(l), .category = hook_category(l), .pub = f.pub.p, .publen = f.pub.len,
+				.priv = privlen ? f.priv.p : NULL, .privlen = privlen, .ttl = a->type == 0x11 ? 14 : 0, .persisted = stream == STREAM_PERSIST };
+			stream_send(&m);
+		}
 		if (a->ns == NS_LOG || !a->ns) deliver(a, &f, ftid, stamp);
 		if (a->type == 0x11 && a->ns != NS_SIGNPOST && fault_callback && !(g_env_flags & ENV_NO_FAULT_REPORTS))
 			fault_callback(hook_subsystem(l), hook_category(l), a->type, a->fmt, NULL, (void *)a->dso, a->ret, a->buf, a->len);

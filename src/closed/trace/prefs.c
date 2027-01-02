@@ -95,13 +95,16 @@ xpc_object_t logd_pipe_send(xpc_object_t msg)
 	return NULL;
 }
 
-xpc_object_t diagnosticd_pipe_copy(void)
+// one entry to diagnosticd (live streaming); a second try with a new pipe after its restart
+void diagnosticd_pipe_send(xpc_object_t msg)
 {
 	os_unfair_lock_lock(&pipe_lock);
-	if (!diagnosticd_pipe) diagnosticd_pipe = xpc_pipe_create("com.apple.diagnosticd", 2);
-	xpc_object_t p = diagnosticd_pipe;
+	for (int i = 0; i < 2; i++) {
+		if (!diagnosticd_pipe) diagnosticd_pipe = xpc_pipe_create("com.apple.diagnosticd", 2);
+		if (!diagnosticd_pipe || xpc_pipe_simpleroutine(diagnosticd_pipe, msg) != 32 /* EPIPE */) break;
+		xpc_release(diagnosticd_pipe); diagnosticd_pipe = NULL;
+	}
 	os_unfair_lock_unlock(&pipe_lock);
-	return p;
 }
 
 void pipes_fork_child(void) { pipe_lock = OS_UNFAIR_LOCK_INIT; logd_pipe = diagnosticd_pipe = NULL; notify_tok = -1; }
