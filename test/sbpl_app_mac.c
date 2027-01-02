@@ -29,6 +29,8 @@ extern int sandbox_check(pid_t, const char *, int, ...);
 #define	T	"/private/tmp/sbapp"
 #define	HOME	T "/home"
 #define	CONT	HOME "/Library/Containers/org.pearos.sbtest/Data"
+/* the shape of the per user folders: contacts.sb takes the first 54 bytes of the name */
+#define	V	T "/var/folders/aa/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 #define	GROUP	HOME "/Library/Group Containers/TEAM.org.pearos.group"
 
 /* entitlements: key, then "true", or the strings of an array */
@@ -59,7 +61,7 @@ static const char *const dirs[] = {
 	HOME "/Music/iTunes", HOME "/Library", HOME "/Library/Preferences", HOME "/Library/Keychains", HOME "/Library/Caches",
 	HOME "/Library/Fonts", HOME "/Library/Containers", HOME "/Library/Containers/org.pearos.sbtest", CONT, CONT "/Documents",
 	CONT "/Library", CONT "/Library/Preferences", CONT "/tmp", HOME "/Library/Group Containers", GROUP, GROUP "/Library",
-	HOME "/Ex1", HOME "/Ex2", HOME "/Other", T "/abs", T "/var", T "/var/0", T "/var/T", T "/var/C", T "/T.app",
+	HOME "/Ex1", HOME "/Ex2", HOME "/Other", T "/abs", T "/var", T "/var/folders", T "/var/folders/aa", V, V "/0", V "/T", V "/C", T "/T.app",
 	HOME "/.Trash",
 };
 static const char *const files[] = {
@@ -67,7 +69,7 @@ static const char *const files[] = {
 	HOME "/Movies/a.txt", HOME "/Library/Preferences/com.apple.security.plist", HOME "/Library/Preferences/.GlobalPreferences.plist",
 	HOME "/Library/Preferences/org.pearos.sbtest.plist", HOME "/Library/Keychains/login.keychain-db", HOME "/Library/Caches/a",
 	HOME "/Library/Fonts/a.ttf", CONT "/Documents/a.txt", CONT "/Library/Preferences/org.pearos.sbtest.plist", CONT "/tmp/a",
-	GROUP "/a", HOME "/Ex1/a", HOME "/Ex2/a", HOME "/Other/a", T "/abs/a", T "/var/0/a", T "/var/T/a", T "/var/C/a",
+	GROUP "/a", HOME "/Ex1/a", HOME "/Ex2/a", HOME "/Other/a", T "/abs/a", V "/0/a", V "/T/a", V "/C/a",
 	T "/T.app/a", HOME "/.Trash/a",
 };
 static const char *const more[] = {
@@ -181,8 +183,8 @@ main(int argc, char **argv)
 		"_HOME", HOME, "_UID", "501", "_USER", "alex",
 		"application_bundle", T "/T.app", "application_bundle_id", "org.pearos.sbtest",
 		"application_container", CONT, "application_container_id", "org.pearos.sbtest",
-		"application_darwin_user_dir", T "/var/0", "application_darwin_temp_dir", T "/var/T",
-		"application_darwin_cache_dir", T "/var/C",
+		"application_darwin_user_dir", V "/0", "application_darwin_temp_dir", V "/T",
+		"application_darwin_cache_dir", V "/C",
 	};
 	int verbose = argc > 1 && strcmp(argv[1], "-v") == 0, bad = 0;
 	long total = 0, differ = 0, allowed = 0;

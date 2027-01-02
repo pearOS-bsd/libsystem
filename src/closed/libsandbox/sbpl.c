@@ -767,10 +767,38 @@ covers(const char *name, const char *op)
 
 /* the levels of the operation groups: "default" 0, "file*" 1, "file-read*" 2, "file-read-data" 3 */
 static int
-parent_of(int op)
+parent_of(int op, long version)
 {
+	/* where Apple's tree is not what the names say (measured, test/sbpl_ops_mac.c): {operation, its group or "default"} */
+	static const char *const moved[][2] = {
+		{ "network-bind", "network-inbound" }, { "qtn-exec", "qtn-user" }, { "sysctl*", "sysctl-write" },
+		{ "process-legacy-codesigning-entitlements-der-blob-get", "process-legacy-codesigning-entitlements-blob-get" },
+		{ "managed-preference-read", "user-preference-read" }, { "file-mount-update", "file-mount" },
+		{ "file-write-setugid", "default" }, { "file-graft", "default" }, { "file-lock", "default" }, { "file-ungraft", "default" },
+		{ "mach-derive-port", "default" }, { "mach-task-inspect", "default" }, { "mach-task-name", "default" },
+		{ "mach-task-read", "default" }, { "mach-task-exception-port-set", "default" },
+		{ "mach-task-special-port*", "default" }, { "process-codesigning*", "default" }, { "process-codesigning", "default" },
+		{ "process-info-sandbox-container", "default" }, { "process-iopolicy*", "default" }, { "process-exec-update-label", "default" },
+		{ "system-privilege", "default" }, { "system-kas-info", "default" }, { "syscall-mig", "default" },
+		{ "qtn-exec-no-quarantine", "qtn-user" },
+	};
+	/* and in a version 1 profile these are in no group */
+	static const char *const alone[] = { "file-clone", "file-link", "file-map-executable", "file-test-existence",
+		"fs-snapshot-mount", "iokit-get-properties", "iokit-open-service", "mach-bootstrap", "mach-cross-domain-lookup",
+		"process-info*", "process-info-codesignature", "syscall-unix", "socket-option-get", "socket-option-set", "syscall-mach", "system-fcntl", "system-mac-syscall",
+		"system-memorystatus-control", "system-necp-client-action" };
 	int best = 0, i;
-	size_t len = 0;
+	size_t len = 0, k;
+
+	for (k = 0; k < sizeof(moved) / sizeof(moved[0]); k++)
+		if (strcmp(ops[op], moved[k][0]) == 0) {
+			for (i = 0; i < NOPS && strcmp(ops[i], moved[k][1]) != 0; i++)
+				;
+			return i < NOPS ? i : 0;
+		}
+	for (k = 0; version == 1 && k < sizeof(alone) / sizeof(alone[0]); k++)
+		if (strcmp(ops[op], alone[k]) == 0)
+			return 0;
 
 	for (i = 1; i < NOPS; i++) {
 		size_t n = strlen(ops[i]);
@@ -820,7 +848,7 @@ rule(struct compiler *c, struct node *f, struct rule *before)
 
 /* the start node of one operation: its own rules, the last first, then those of its groups, then the default */
 static unsigned
-operation(struct compiler *c, int op, const struct rule *last, unsigned fallback)
+operation(struct compiler *c, int op, const struct rule *last, unsigned fallback, long version)
 {
 	const struct rule *r;
 	unsigned next = fallback, yes;
@@ -833,7 +861,7 @@ operation(struct compiler *c, int op, const struct rule *last, unsigned fallback
 	if (total == 0 || (list = malloc(total * sizeof(*list))) == NULL)
 		return fallback;
 
-	for (o = op; o != 0 && depth < 8; o = parent_of(o))
+	for (o = op; o != 0 && depth < 8; o = parent_of(o, version))
 		chain[depth++] = o;
 	/* build from the weakest: the outermost group's first rule ... the operation's own last rule */
 	for (level = depth - 1; level >= 0; level--) {
@@ -1186,7 +1214,7 @@ compile(const struct sbpl_input *in, void **code, size_t *length, char **error)
 	if (c->error == NULL) {
 		fallback = terminal(c, defaults);
 		for (op = 0; op < NOPS && c->error == NULL; op++)
-			table[op] = op == 0 ? fallback : operation(c, op, last, implicit(c, op, version, defaults, fallback));
+			table[op] = op == 0 ? fallback : operation(c, op, last, implicit(c, op, version, defaults, fallback), version);
 	}
 	if (c->error == NULL) {
 		head_len = (16 + 2 * c->nres + 2 * c->nvars + 2 * NOPS + 7) & ~(size_t)7;
