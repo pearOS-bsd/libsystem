@@ -3,16 +3,17 @@
  * /usr/lib/libsandbox.1.dylib: the parameters and profiles that sandbox_init() (libsystem_sandbox) and sandbox-exec use.  The calls, the structures
  * and the error texts are those of macOS 26.7.2 (disassembly and test/policy_test.c).
  *
- * THE PROFILE IS NOT EVALUATED.  Apple compiles SBPL (Scheme) to the private byte code of Sandbox.kext; here the "byte code" is the profile text and
- * the parameters, the kernel (darwinator) only remembers that the process has a profile, and every operation is allowed.  The compiler finds the
- * errors of syntax (parentheses, strings, a missing version, files that are not there); an unknown operation or filter is not one of them.
- * docs/development/SEATBELT-PLAN.md has the plan of the engine.
+ * sbpl.c compiles the profile to the byte code of Sandbox.kext, which darwinator evaluates.  It compiles rules, not Scheme procedures: a
+ * profile that it cannot compile (Apple's own profiles) becomes an opaque blob, the text and the parameters, and the process is then NOT
+ * restricted by it.  docs/development/SEATBELT.md.
  */
 #include <errno.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+#include "sbpl.h"
 
 int __sandbox_ms(const char *, int, void *);
 #define	MS(n, a)	__sandbox_ms("Sandbox", (n), (void *)(a))
@@ -127,7 +128,7 @@ syntax(const char *s)
 	return versioned ? NULL : "no version specified\n";
 }
 
-/* "PSBX", the version of this format, then the text and each key and value, all with their NUL */
+/* the byte code; else "PSBX", the version of this format, then the text and each key and value, all with their NUL */
 static struct profile *
 compile(const char *text, const struct params *params, char **error)
 {
@@ -137,6 +138,22 @@ compile(const char *text, const struct params *params, char **error)
 		fail(error, "%s%s", wrong, "");
 		return NULL;
 	}
+	void *bytes;
+	size_t size;
+	char *why = NULL;
+	if (sbpl_compile(text, params != NULL ? params->items : NULL, params != NULL ? params->count : 0, &bytes, &size, &why) == 0) {
+		struct profile *c = calloc(1, sizeof(*c));
+
+		if (c == NULL) {
+			free(bytes);
+			fail(error, "%s%s", strerror(ENOMEM), "");
+			return NULL;
+		}
+		c->bytecode = bytes;
+		c->length = size;
+		return c;
+	}
+	free(why);
 	size_t length = 8 + strlen(text) + 1;
 	for (size_t i = 0; params != NULL && i < params->count; i++)
 		length += strlen(params->items[i]) + 1;
@@ -232,13 +249,13 @@ sandbox_compile_named(const char *name, const struct params *params, char **erro
 	return p;
 }
 
-/* the profile that the entitlements of an App Sandbox give: with no evaluation every one is the same, empty */
+/* the profile that the entitlements of an App Sandbox give: the App Sandbox profile is not written, every one allows everything */
 struct profile *
 sandbox_compile_entitlements(const void *entitlements, const struct params *params, const void *extra, char **error)
 {
 	if (error != NULL)
 		*error = NULL;
-	return compile("(version 1)", params, error);
+	return compile("(version 1)(allow default)", params, error);
 }
 
 void
