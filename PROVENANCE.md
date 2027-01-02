@@ -14,6 +14,7 @@ Everything under `upstream/` is unmodified source of other open projects, copied
 ## Adapted into our code (`src/`)
 | folder | origin | licence | what we changed |
 |---|---|---|---|
+| `src/closed/libsandbox/tinyscheme` | `upstream/tinyscheme`: TinyScheme 1.42 (tinyscheme-1.42.tar.gz of sourceforge.net/projects/tinyscheme, sha256 in `upstream/tinyscheme/SOURCE`), the interpreter Apple's libsandbox also embeds | BSD-3-Clause (`COPYING`) | symbols keep their case; `#"..."` is a raw string; `ts.c` and `config.h` are ours (BSD-2-Clause) |
 | `src/libclosure` | apple/swift-corelibs-libdispatch `src/BlocksRuntime` (copy in `../libdispatch/upstream/swift-corelibs-libdispatch`) | Apache-2.0 with Runtime Library Exception (in the file headers) | nothing in the sources; own Makefile and test (see `src/libclosure/CHANGES`) |
 
 ## Fetched at build time (not stored here)
