@@ -1,10 +1,9 @@
 /* SPDX-License-Identifier: BSD-2-Clause */
 /*
  * The profile compiler of libsandbox: the sandbox profile language (SBPL, a Scheme) to the byte code that Sandbox.kext of macOS
- * 26.7.2 runs, and darwinator (src/sb_eval.c has the layout).  Apple's compiler runs the profile in a Scheme interpreter; this one
- * takes the rules themselves: (version 1), (allow|deny OPERATION... FILTER... (with MODIFIER...)), (define NAME value), (if ...),
- * (when ...), (unless ...), (param "X"), (string-append ...), require-all, require-any, require-not and the filters of rules[]
- * below.  A profile with procedures of its own (Apple's do) is refused.  Checked against the kernel of a Mac (test/sbpl_mac.c).
+ * 26.7.2 runs, and darwinator (src/sb_eval.c has the layout).  As Apple's libsandbox does, the profile runs in TinyScheme
+ * (tinyscheme/, init.scm and sbpl.scm): it may import other profiles and define procedures, as Apple's own profiles do.  The
+ * rules it makes are turned into the graph here.  Checked against the kernel of a Mac (test/sbpl_mac.c).
  */
 #include <errno.h>
 #include <stdarg.h>
@@ -15,6 +14,9 @@
 #include <string.h>
 
 #include "sbpl.h"
+#include "tinyscheme/config.h"
+#include "tinyscheme/scheme-private.h"
+#include "sbpl_scm.h"		/* init.scm and sbpl.scm, made by gen-scm.sh */
 
 #define	NOPS	200
 
@@ -24,14 +26,17 @@ static const char *const ops[NOPS] = {
 
 enum { F_PATH = 1, F_IPC_NAME = 5, F_GLOBAL_NAME = 6, F_LOCAL_NAME = 7, F_LOCAL = 8, F_REMOTE = 9, F_SOCK_DOMAIN = 11, F_SOCK_TYPE = 12,
     F_SOCK_PROTOCOL = 13, F_TARGET = 14, F_EXTENSION = 23, F_PREFERENCE_DOMAIN = 28, F_VNODE_TYPE = 29, F_SYSCTL_NAME = 38,
-    F_PROCESS_PATH = 39, F_XPC_SERVICE_NAME = 50, F_SIGNING_ID = 51, F_ENT_TRUE = 87, F_ENT_PRESENT = 88 };
+    F_PROCESS_PATH = 39, F_XPC_SERVICE_NAME = 50, F_SIGNING_ID = 51, F_ENT_TRUE = 87, F_ENT_PRESENT = 88,
+    F_MOUNT_PATH = 2, F_XATTR = 3, F_CONTROL_NAME = 10, F_IOKIT_CLASS = 17, F_IOKIT_PROPERTY = 18, F_IOKIT_CONNECTION = 19,
+    F_DEVICE_CONFORMS = 22, F_EXTENSION_CLASS = 24, F_APPLEEVENT = 25, F_SYSTEM_ATTRIBUTE = 26, F_RIGHT_NAME = 27,
+    F_PROCESS_ATTRIBUTE = 43, F_FILESYSTEM_NAME = 48, F_EXTENSION_ANCESTOR = 56, F_FILE_ATTRIBUTE = 57, F_STORAGE_CLASS = 58 };
 
-/* ---- the reader ---- */
+/* ---- a rule as the Scheme left it ---- */
 
-enum { T_LIST, T_SYMBOL, T_STRING, T_REGEX, T_NUMBER, T_BOOL };
+enum { T_LIST, T_SYMBOL, T_STRING, T_NUMBER, T_BOOL };
 struct node {
 	int		type;
-	char		*text;		/* symbol, string, regex */
+	char		*text;		/* symbol, string */
 	long		number;
 	struct node	**item;
 	size_t		count;
@@ -39,18 +44,22 @@ struct node {
 
 /* every allocation of a compilation is on one list: freed together, whatever happens */
 struct block { struct block *next; };
+#define	NHASH	4096
 struct compiler {
 	struct block	*blocks;
 	const char	*const *params;
 	size_t		nparams;
 	const char	*error;
-	char		errbuf[256];
-	struct define	{ const char *name; struct node *value; } def[128];
-	size_t		ndef;
+	char		errbuf[512];
+	/* the Scheme run */
+	struct node	*emitted;
+	const char	*dir;		/* the folder of the profile being compiled, for import */
 	/* output */
 	uint8_t		*pool;
 	size_t		poollen, poolcap;
 	uint8_t		(*nodes)[8];
+	uint32_t	*chain;		/* the next node with the same hash, plus one */
+	uint32_t	hash[NHASH];
 	size_t		nnodes, nodecap;
 	uint16_t	vars[16], res[256];
 	const char	*varname[16];
@@ -84,106 +93,6 @@ fail(struct compiler *c, const char *format, ...)
 	c->error = c->errbuf;
 }
 
-static void
-skip(const char **s)
-{
-	for (;;) {
-		if (**s == ';') {
-			while (**s != 0 && **s != '\n')
-				(*s)++;
-		} else if (**s == ' ' || **s == '\t' || **s == '\r' || **s == '\n')
-			(*s)++;
-		else
-			return;
-	}
-}
-
-static struct node *
-read_node(struct compiler *c, const char **s, int depth)
-{
-	struct node *n = alloc(c, sizeof(*n));
-	const char *b;
-	size_t len, cap = 0;
-	char *o;
-
-	skip(s);
-	if (n == NULL || depth > 64) {
-		fail(c, "the profile is nested too deeply");
-		return NULL;
-	}
-	if (**s == 0) {
-		fail(c, "syntax error: expecting ')'");
-		return NULL;
-	}
-	if (**s == '(') {
-		struct node **item = NULL;
-
-		(*s)++;
-		n->type = T_LIST;
-		for (skip(s); **s != ')'; skip(s)) {
-			struct node *v = read_node(c, s, depth + 1), **more;
-
-			if (v == NULL)
-				return NULL;
-			if (n->count == cap) {
-				cap = cap != 0 ? cap * 2 : 8;
-				if ((more = alloc(c, cap * sizeof(*more))) == NULL)
-					return NULL;
-				if (n->count != 0)
-					memcpy(more, item, n->count * sizeof(*more));
-				item = more;
-			}
-			item[n->count++] = v;
-		}
-		(*s)++;
-		n->item = item;
-		return n;
-	}
-	if (**s == ')') {
-		fail(c, "syntax error: illegal token");
-		return NULL;
-	}
-	if (**s == '"' || (**s == '#' && (*s)[1] == '"')) {
-		bool regex = **s == '#';
-
-		*s += regex ? 2 : 1;
-		n->type = regex ? T_REGEX : T_STRING;
-		if ((o = n->text = alloc(c, strlen(*s) + 1)) == NULL)
-			return NULL;
-		for (; **s != '"'; (*s)++) {
-			if (**s == 0) {
-				fail(c, "Error reading string");
-				return NULL;
-			}
-			/* a regex keeps its backslashes, but \" is the quote */
-			if (**s == '\\' && (*s)[1] != 0 && (!regex || (*s)[1] == '"'))
-				(*s)++;
-			else if (**s == '\\' && (*s)[1] != 0)
-				*o++ = *(*s)++;
-			*o++ = **s;
-		}
-		(*s)++;
-		return n;
-	}
-	for (b = *s; **s != 0 && strchr(" \t\r\n();\"", **s) == NULL; (*s)++)
-		;
-	len = *s - b;
-	if ((n->text = alloc(c, len + 1)) == NULL)
-		return NULL;
-	memcpy(n->text, b, len);
-	if (strcmp(n->text, "#t") == 0 || strcmp(n->text, "#f") == 0) {
-		n->type = T_BOOL;
-		n->number = n->text[1] == 't';
-	} else if (n->text[0] >= '0' && n->text[0] <= '9') {
-		n->type = T_NUMBER;
-		n->number = strtol(n->text, NULL, 0);
-	} else
-		n->type = T_SYMBOL;
-	return n;
-}
-
-/* ---- the little of Scheme that profiles of rules use ---- */
-
 static bool
 is(const struct node *n, const char *symbol)
 {
@@ -194,99 +103,6 @@ static struct node *
 head(struct node *n)
 {
 	return n != NULL && n->type == T_LIST && n->count > 0 ? n->item[0] : NULL;
-}
-
-static struct node *value(struct compiler *, struct node *, int);
-
-static struct node *
-make_string(struct compiler *c, const char *text)
-{
-	struct node *n = alloc(c, sizeof(*n));
-
-	if (n != NULL) {
-		n->type = T_STRING;
-		if ((n->text = alloc(c, strlen(text) + 1)) != NULL)
-			strcpy(n->text, text);
-	}
-	return n;
-}
-
-static bool
-truth(struct compiler *c, struct node *n, int depth)
-{
-	struct node *h = head(n);
-	size_t i;
-
-	if (is(h, "not") && n->count == 2)
-		return !truth(c, n->item[1], depth + 1);
-	if (is(h, "and") || is(h, "or")) {
-		bool and = h->text[0] == 'a';
-
-		for (i = 1; i < n->count; i++)
-			if (truth(c, n->item[i], depth + 1) != and)
-				return !and;
-		return and;
-	}
-	if ((is(h, "equal?") || is(h, "string=?")) && n->count == 3) {
-		struct node *a = value(c, n->item[1], depth + 1), *b = value(c, n->item[2], depth + 1);
-
-		return a != NULL && b != NULL && a->text != NULL && b->text != NULL && strcmp(a->text, b->text) == 0;
-	}
-	n = value(c, n, depth + 1);
-	return n != NULL && !(n->type == T_BOOL && n->number == 0);
-}
-
-static struct node *
-value(struct compiler *c, struct node *n, int depth)
-{
-	struct node *h = head(n);
-	size_t i;
-
-	if (n == NULL || depth > 32) {
-		fail(c, "the profile is nested too deeply");
-		return NULL;
-	}
-	if (n->type == T_SYMBOL) {
-		for (i = c->ndef; i > 0; i--)
-			if (strcmp(c->def[i - 1].name, n->text) == 0)
-				return c->def[i - 1].value;
-		return n;		/* a constant of a filter: self, REGULAR-FILE, AF_UNIX ... */
-	}
-	if (is(h, "param") && n->count == 2) {
-		struct node *k = value(c, n->item[1], depth + 1);
-		struct node *f;
-
-		if (k == NULL || k->text == NULL)
-			return NULL;
-		for (i = 0; i + 1 < c->nparams; i += 2)
-			if (strcmp(c->params[i], k->text) == 0)
-				return make_string(c, c->params[i + 1]);
-		if ((f = alloc(c, sizeof(*f))) != NULL)
-			f->type = T_BOOL;		/* a parameter that is not set is #f */
-		return f;
-	}
-	if (is(h, "string-append")) {
-		char *s = NULL, *more;
-		size_t len = 0;
-
-		for (i = 1; i < n->count; i++) {
-			struct node *v = value(c, n->item[i], depth + 1);
-
-			if (v == NULL || v->type != T_STRING) {
-				fail(c, "string-append: not a string");
-				return NULL;
-			}
-			if ((more = alloc(c, len + strlen(v->text) + 1)) == NULL)
-				return NULL;
-			if (len != 0)
-				memcpy(more, s, len);
-			strcpy(more + len, v->text);
-			len += strlen(v->text);
-			s = more;
-		}
-		return make_string(c, s != NULL ? s : "");
-	}
-	return n;
 }
 
 /* ---- the pool ---- */
@@ -699,26 +515,37 @@ static unsigned
 node(struct compiler *c, unsigned type, unsigned filter, unsigned arg, unsigned yes, unsigned no)
 {
 	uint8_t n[8] = { type, filter, arg, arg >> 8, yes, yes >> 8, no, no >> 8 };
+	uint32_t h = 2166136261u;
 	size_t i;
 
-	for (i = 0; i < c->nnodes; i++)
-		if (memcmp(c->nodes[i], n, 8) == 0)
-			return i;
+	for (i = 0; i < 8; i++)
+		h = (h ^ n[i]) * 16777619u;
+	h %= NHASH;
+	for (i = c->hash[h]; i != 0; i = c->chain[i - 1])
+		if (memcmp(c->nodes[i - 1], n, 8) == 0)
+			return i - 1;
+	if (c->nnodes >= 0xffff) {
+		fail(c, "the profile is too large");
+		return 0;
+	}
 	if (c->nnodes == c->nodecap) {
 		size_t cap = c->nodecap != 0 ? c->nodecap * 2 : 64;
 		uint8_t (*p)[8] = realloc(c->nodes, cap * 8);
+		uint32_t *q = realloc(c->chain, cap * sizeof(*q));
 
-		if (p == NULL || cap > 0x10000) {
-			free(p);
-			c->nodes = NULL;
-			c->nodecap = c->nnodes = 0;
-			fail(c, "the profile is too large");
+		if (p != NULL)
+			c->nodes = p;
+		if (q != NULL)
+			c->chain = q;
+		if (p == NULL || q == NULL) {
+			fail(c, "out of memory");
 			return 0;
 		}
-		c->nodes = p;
 		c->nodecap = cap;
 	}
 	memcpy(c->nodes[c->nnodes], n, 8);
+	c->chain[c->nnodes] = c->hash[h];
+	c->hash[h] = c->nnodes + 1;
 	return c->nnodes++;
 }
 
@@ -735,7 +562,9 @@ static const struct { const char *name; int value; } constants[] = {
 	{ "AF_INET6", 30 }, { "AF_SYSTEM", 32 },
 	{ "SOCK_STREAM", 1 }, { "SOCK_DGRAM", 2 }, { "SOCK_RAW", 3 },
 	{ "IPPROTO_IP", 0 }, { "IPPROTO_ICMP", 1 }, { "IPPROTO_TCP", 6 }, { "IPPROTO_UDP", 17 }, { "SYSPROTO_CONTROL", 2 },
-	{ "self", 1 }, { "pgrp", 2 }, { "others", 3 }, { "children", 4 }, { "same-sandbox", 5 },
+	{ "self", 1 }, { "pgrp", 2 }, { "others", 3 }, { "children", 4 }, { "same-sandbox", 5 }, { "TTY", 0xffff },
+	{ "fileprovider-owned", 20 }, { "apple-internal", 0 }, { "is-plugin", 0 }, { "is-restricted", 2 },
+	{ "is-platform-binary", 4 }, { "is-apple-signed-executable", 9 },
 };
 
 static int
@@ -772,6 +601,15 @@ static const struct { const char *name; unsigned filter; int kind; } rules[] = {
 	{ "preference-domain", F_PREFERENCE_DOMAIN, 0 }, { "preference-domain-prefix", F_PREFERENCE_DOMAIN, 1 },
 	{ "xpc-service-name", F_XPC_SERVICE_NAME, 0 }, { "xpc-service-name-prefix", F_XPC_SERVICE_NAME, 1 },
 	{ "signing-identifier", F_SIGNING_ID, 0 },
+	{ "mount-relative-literal", F_MOUNT_PATH, 0 }, { "mount-relative-regex", F_MOUNT_PATH, 3 },
+	{ "xattr", F_XATTR, 0 }, { "xattr-prefix", F_XATTR, 1 }, { "control-name", F_CONTROL_NAME, 0 },
+	{ "iokit-registry-entry-class", F_IOKIT_CLASS, 0 }, { "iokit-user-client-class", F_IOKIT_CLASS, 0 },
+	{ "iokit-property", F_IOKIT_PROPERTY, 0 }, { "iokit-connection", F_IOKIT_CONNECTION, 0 },
+	{ "device-conforms-to", F_DEVICE_CONFORMS, 5 }, { "extension-class", F_EXTENSION_CLASS, 0 },
+	{ "appleevent-destination", F_APPLEEVENT, 0 }, { "right-name", F_RIGHT_NAME, 0 }, { "right-name-regex", F_RIGHT_NAME, 3 },
+	{ "filesystem-name", F_FILESYSTEM_NAME, 0 }, { "storage-class", F_STORAGE_CLASS, 5 },
+	{ "system-attribute", F_SYSTEM_ATTRIBUTE, 4 }, { "process-attribute", F_PROCESS_ATTRIBUTE, 4 },
+	{ "file-attribute", F_FILE_ATTRIBUTE, 4 },
 	{ "vnode-type", F_VNODE_TYPE, 4 }, { "target", F_TARGET, 4 }, { "socket-domain", F_SOCK_DOMAIN, 4 },
 	{ "socket-type", F_SOCK_TYPE, 4 }, { "socket-protocol", F_SOCK_PROTOCOL, 4 },
 	{ "extension", F_EXTENSION, 5 }, { "require-entitlement", F_ENT_TRUE, 5 },
@@ -788,18 +626,21 @@ filter_graph(struct compiler *c, struct node *f, unsigned yes, unsigned no, int 
 		fail(c, "the filter is nested too deeply");
 		return no;
 	}
-	f = value(c, f, 0);
 	if (f == NULL)
 		return no;
 	if (f->type == T_BOOL)
 		return f->number ? yes : no;
 	h = head(f);
+	if (is(h, "never"))
+		return no;
+	if (is(h, "extension-path-ancestor"))
+		return node(c, 0, F_EXTENSION_ANCESTOR, 0, yes, no);
 	if (h == NULL || h->type != T_SYMBOL) {
 		fail(c, "unknown filter %s", f->text != NULL ? f->text : "");
 		return no;
 	}
 	if (is(h, "require-all")) {
-		for (i = f->count - 1; i > 0; i--)
+		for (i = f->count - 1; i > 0 && i < f->count; i--)
 			yes = filter_graph(c, f->item[i], yes, no, depth + 1);
 		return yes;
 	}
@@ -815,15 +656,15 @@ filter_graph(struct compiler *c, struct node *f, unsigned yes, unsigned no, int 
 	for (k = 0; k < sizeof(rules) / sizeof(rules[0]); k++)
 		if (strcmp(rules[k].name, h->text) == 0)
 			break;
-	if (k == sizeof(rules) / sizeof(rules[0]) || f->count < 2) {
+	if (k == sizeof(rules) / sizeof(rules[0])) {
 		fail(c, "unknown filter %s", h->text);
 		return no;
 	}
 	/* more than one argument: any of them */
 	for (i = f->count - 1; i > 0; i--) {
-		struct node *v = value(c, f->item[i], 0);
+		struct node *v = f->item[i];
 		unsigned filter = rules[k].filter, arg = 0;
-		bool path = filter == F_PATH || filter == F_PROCESS_PATH;
+		bool path = filter == F_PATH || filter == F_PROCESS_PATH || filter == F_PREFERENCE_DOMAIN;	/* compared in lower case */
 
 		if (v == NULL)
 			return no;
@@ -831,16 +672,13 @@ filter_graph(struct compiler *c, struct node *f, unsigned yes, unsigned no, int 
 			continue;
 		switch (rules[k].kind) {
 		case 0: case 1: case 2:
-			if (v->type == T_REGEX) {
-				filter |= 0x80;
-				arg = regex(c, v->text, path);
-			} else if (v->type == T_STRING)
+			if (v->type == T_STRING)
 				arg = pattern(c, v->text, rules[k].kind, path);
 			else
 				fail(c, "%s: not a string", rules[k].name);
 			break;
 		case 3:
-			if (v->type != T_REGEX && v->type != T_STRING)
+			if (v->type != T_STRING)
 				fail(c, "%s: not a regular expression", rules[k].name);
 			else {
 				filter |= 0x80;
@@ -887,7 +725,7 @@ network(struct compiler *c, unsigned filter, struct node *f, unsigned yes, unsig
 	}
 	e[0] = proto[i].bits;
 	if (f->count > 2) {
-		struct node *v = value(c, f->item[2], 0);
+		struct node *v = f->item[2];
 
 		if (v == NULL || v->type != T_STRING || (colon = strrchr(v->text, ':')) == NULL ||
 		    (strncmp(v->text, "*:", 2) != 0 && strncmp(v->text, "localhost:", 10) != 0)) {
@@ -961,22 +799,17 @@ rule(struct compiler *c, struct node *f, struct rule *before)
 		struct node *x = f->item[i];
 
 		if (x->type == T_SYMBOL) {
-			size_t len = strlen(x->text);
-
 			for (op = 0; op < NOPS && strcmp(ops[op], x->text) != 0; op++)
 				;
-			if (op == NOPS)		/* "process-exec" is the group "process-exec*" */
-				for (op = 0; op < NOPS && (strncmp(ops[op], x->text, len) != 0 || strcmp(ops[op] + len, "*") != 0); op++)
-					;
 			if (op == NOPS)
 				fail(c, "unbound variable: %s", x->text);
-			else
+			else if (op != 0)
 				r->named[op] = 1;
 		} else if (is(head(x), "with")) {
 			size_t k;
 
 			for (k = 1; k < x->count; k++)
-				if (is(x->item[k], "no-report"))
+				if (is(x->item[k], "no-report") || is(x->item[k], "no-log"))
 					r->flags = (r->flags & ~4u) | 8;
 				else if (is(x->item[k], "report"))
 					r->flags |= 4;
@@ -992,15 +825,20 @@ operation(struct compiler *c, int op, const struct rule *last, unsigned fallback
 	const struct rule *r;
 	unsigned next = fallback, yes;
 	int chain[8], depth = 0, o, level;
-	struct rule const *list[512];
-	size_t n;
+	struct rule const **list;
+	size_t n, total = 0;
+
+	for (r = last; r != NULL; r = r->next)
+		total++;
+	if (total == 0 || (list = malloc(total * sizeof(*list))) == NULL)
+		return fallback;
 
 	for (o = op; o != 0 && depth < 8; o = parent_of(o))
 		chain[depth++] = o;
 	/* build from the weakest: the outermost group's first rule ... the operation's own last rule */
 	for (level = depth - 1; level >= 0; level--) {
 		o = chain[level];
-		for (r = last, n = 0; r != NULL && n < 512; r = r->next)
+		for (r = last, n = 0; r != NULL; r = r->next)
 			if (r->named[o])
 				list[n++] = r;
 		while (n > 0) {
@@ -1024,75 +862,310 @@ operation(struct compiler *c, int op, const struct rule *last, unsigned fallback
 			next = filtered ? start : yes;
 		}
 	}
+	free(list);
 	return next;
 }
 
-static void
-top(struct compiler *c, struct node *f, struct rule **last, unsigned *defaults, int *version, int depth)
+/* ---- the Scheme ---- */
+
+/* the cells of the list of rules to nodes of this compilation */
+static struct node *
+convert(struct compiler *c, scheme *sc, pointer x, int depth)
 {
-	struct node *h = head(f);
-	size_t i;
+	struct node *n = alloc(c, sizeof(*n));
+	const char *text = NULL;
 
-	if (depth > 32 || h == NULL || h->type != T_SYMBOL) {
-		fail(c, "a form that is not understood");
-		return;
+	if (n == NULL || depth > 64) {
+		fail(c, "the profile is nested too deeply");
+		return NULL;
 	}
-	if (is(h, "version")) {
-		*version = 1;
-		return;
-	}
-	if (!*version) {
-		fail(c, "no version specified");
-		return;
-	}
-	if (is(h, "allow") || is(h, "deny")) {
-		if (f->count >= 2 && is(f->item[1], "default")) {
-			*defaults = is(h, "deny") ? 1 | 4 : 0;
-			for (i = 2; i < f->count; i++)
-				if (is(head(f->item[i]), "with") && f->item[i]->count > 1 && is(f->item[i]->item[1], "no-report"))
-					*defaults = 1 | 8;
-		} else
-			*last = rule(c, f, *last);
-		return;
-	}
-	if (is(h, "define") && f->count == 3 && f->item[1]->type == T_SYMBOL) {
-		if (c->ndef >= sizeof(c->def) / sizeof(c->def[0])) {
-			fail(c, "too many definitions");
-			return;
-		}
-		c->def[c->ndef].value = value(c, f->item[2], 0);
-		c->def[c->ndef++].name = f->item[1]->text;
-		return;
-	}
-	if ((is(h, "if") && (f->count == 3 || f->count == 4)) || ((is(h, "when") || is(h, "unless")) && f->count >= 2)) {
-		bool yes = truth(c, f->item[1], 0);
+	if (x == sc->T || x == sc->F) {
+		n->type = T_BOOL;
+		n->number = x == sc->T;
+	} else if (sc->vptr->is_string(x)) {
+		n->type = T_STRING;
+		text = sc->vptr->string_value(x);
+	} else if (sc->vptr->is_symbol(x)) {
+		n->type = T_SYMBOL;
+		text = sc->vptr->symname(x);
+	} else if (sc->vptr->is_number(x)) {
+		n->type = T_NUMBER;
+		n->number = sc->vptr->ivalue(x);
+	} else if (x == sc->NIL || sc->vptr->is_pair(x)) {
+		pointer y;
+		size_t count = 0;
 
-		if (is(h, "if")) {
-			if (yes)
-				top(c, f->item[2], last, defaults, version, depth + 1);
-			else if (f->count == 4)
-				top(c, f->item[3], last, defaults, version, depth + 1);
-		} else if (yes == is(h, "when"))
-			for (i = 2; i < f->count; i++)
-				top(c, f->item[i], last, defaults, version, depth + 1);
-		return;
+		n->type = T_LIST;
+		for (y = x; sc->vptr->is_pair(y); y = sc->vptr->pair_cdr(y))
+			count++;
+		if (count != 0 && (n->item = alloc(c, count * sizeof(*n->item))) == NULL)
+			return NULL;
+		for (y = x; sc->vptr->is_pair(y); y = sc->vptr->pair_cdr(y))
+			if ((n->item[n->count++] = convert(c, sc, sc->vptr->pair_car(y), depth + 1)) == NULL)
+				return NULL;
+	} else {
+		fail(c, "a value in a rule that is not understood (proc %d closure %d char %d vector %d unspecified %d)", sc->vptr->is_proc(x), sc->vptr->is_closure(x), sc->vptr->is_character(x), sc->vptr->is_vector(x), x == sc->EOF_OBJ);
+		return NULL;
 	}
-	if (is(h, "begin")) {
-		for (i = 1; i < f->count; i++)
-			top(c, f->item[i], last, defaults, version, depth + 1);
-		return;
-	}
-	fail(c, "unbound variable: %s", h->text);
+	if (text != NULL && (n->text = alloc(c, strlen(text) + 1)) != NULL)
+		strcpy(n->text, text);
+	return n;
 }
 
-int
-sbpl_compile(const char *text, const char *const *params, size_t nparams, void **code, size_t *length, char **error)
+static pointer
+emit_rules(scheme *sc, pointer args)
+{
+	struct compiler *c = sc->ext_data;
+
+	if (sc->vptr->is_pair(args))
+		c->emitted = convert(c, sc, sc->vptr->pair_car(args), 0);
+	return sc->T;
+}
+
+static char *
+slurp(const char *path)
+{
+	FILE *f = fopen(path, "r");
+	size_t size = 0, cap = 0x8000, got;
+	char *text, *more;
+
+	if (f == NULL)
+		return NULL;
+	if ((text = malloc(cap)) != NULL)
+		while ((got = fread(text + size, 1, cap - size - 1, f)) > 0) {
+			size += got;
+			if (size == cap - 1) {
+				if ((more = realloc(text, cap *= 2)) == NULL) {
+					free(text);
+					text = NULL;
+					break;
+				}
+				text = more;
+			}
+		}
+	fclose(f);
+	if (text != NULL)
+		text[size] = 0;
+	return text;
+}
+
+/* (%read-file name): the text of a profile: a path, or a name in the folder of the profile and those of the system */
+static pointer
+read_file(scheme *sc, pointer args)
+{
+	struct compiler *c = sc->ext_data;
+	const char *dirs[] = { c->dir, "/Library/Sandbox/Profiles", "/System/Library/Sandbox/Profiles", "/usr/share/sandbox" };
+	const char *name;
+	char path[1024], *text = NULL;
+	pointer s;
+	size_t i;
+
+	if (!sc->vptr->is_pair(args) || !sc->vptr->is_string(sc->vptr->pair_car(args)))
+		return sc->vptr->mk_string(sc, "(%fail \"import: not a name\")");
+	name = sc->vptr->string_value(sc->vptr->pair_car(args));
+	if (name[0] == '/')
+		text = slurp(name);
+	else
+		for (i = 0; text == NULL && i < sizeof(dirs) / sizeof(dirs[0]); i++)
+			if (dirs[i] != NULL) {
+				snprintf(path, sizeof(path), "%s/%s", dirs[i], name);
+				text = slurp(path);
+			}
+	if (text == NULL) {
+		fail(c, "%s: profile not found", name);
+		return sc->vptr->mk_string(sc, "(%fail)");
+	}
+	s = sc->vptr->mk_string(sc, text);
+	free(text);
+	return s;
+}
+
+struct out { char *p; size_t n, cap; };
+
+static void
+add(struct compiler *c, struct out *o, const char *s, size_t len)
+{
+	if (o->n + len + 1 > o->cap) {
+		size_t cap = (o->n + len + 1) * 2;
+		char *p = realloc(o->p, cap);
+
+		if (p == NULL) {
+			fail(c, "out of memory");
+			return;
+		}
+		o->p = p;
+		o->cap = cap;
+	}
+	memcpy(o->p + o->n, s, len);
+	o->n += len;
+	o->p[o->n] = 0;
+}
+
+#define	ADD(c, o, s)	add(c, o, s, strlen(s))
+
+static void
+add_string(struct compiler *c, struct out *o, const char *s)
+{
+	ADD(c, o, "\"");
+	for (; *s != 0; s++) {
+		if (*s == '"' || *s == '\\')
+			ADD(c, o, "\\");
+		add(c, o, s, 1);
+	}
+	ADD(c, o, "\"");
+}
+
+static void
+define_procedure(scheme *sc, const char *name, foreign_func f)
+{
+	sc->vptr->scheme_define(sc, sc->global_env, sc->vptr->mk_symbol(sc, name), sc->vptr->mk_foreign_func(sc, f));
+}
+
+/* run the profiles of in: 0 and c->emitted is the list of the rules */
+static int
+evaluate(struct compiler *c, const struct sbpl_input *in)
+{
+	static char message[384];
+	struct out o = { 0 };
+	scheme *sc = scheme_init_new();
+	size_t i;
+
+	if (sc == NULL) {
+		fail(c, "out of memory");
+		return -1;
+	}
+	memset(message, 0, sizeof(message));
+	scheme_set_external_data(sc, c);
+	scheme_set_output_port_string(sc, message, message + sizeof(message) - 1);
+	define_procedure(sc, "%read-file", read_file);
+	define_procedure(sc, "%emit", emit_rules);
+	scheme_load_string(sc, init_scm);
+	if (sc->retcode == 0)
+		scheme_load_string(sc, sbpl_scm);
+	/* the operations are variables; "process-exec" is the group "process-exec*" */
+	for (i = 0; i < NOPS; i++) {
+		size_t len = strlen(ops[i]);
+		char name[128];
+		size_t j;
+
+		sc->vptr->scheme_define(sc, sc->global_env, sc->vptr->mk_symbol(sc, ops[i]), sc->vptr->mk_symbol(sc, ops[i]));
+		if (len < 2 || len >= sizeof(name) || ops[i][len - 1] != '*')
+			continue;
+		memcpy(name, ops[i], len - 1);
+		name[len - 1] = 0;
+		for (j = 0; j < NOPS && strcmp(ops[j], name) != 0; j++)
+			;
+		if (j == NOPS)
+			sc->vptr->scheme_define(sc, sc->global_env, sc->vptr->mk_symbol(sc, name),
+			    sc->vptr->mk_symbol(sc, ops[i]));
+	}
+	ADD(c, &o, "(define *params* (list");
+	for (i = 0; i + 1 < c->nparams; i += 2) {
+		ADD(c, &o, " (cons ");
+		add_string(c, &o, c->params[i]);
+		ADD(c, &o, " ");
+		add_string(c, &o, c->params[i + 1]);
+		ADD(c, &o, ")");
+	}
+	ADD(c, &o, "))\n");
+	if (in->entitlements != NULL) {
+		ADD(c, &o, "(define *entitlements* '");
+		ADD(c, &o, in->entitlements);
+		ADD(c, &o, ")\n");
+	}
+	/* one form: an error inside leaves the rest of it undone, %emit too */
+	ADD(c, &o, "(begin ");
+	if (in->files != NULL)
+		for (i = 0; in->files[i] != NULL; i++) {
+			ADD(c, &o, "(%eval-forms (%read-file ");
+			add_string(c, &o, in->files[i]);
+			ADD(c, &o, "))");
+		}
+	if (in->text != NULL) {
+		ADD(c, &o, "(%eval-forms ");
+		add_string(c, &o, in->text);
+		ADD(c, &o, ")");
+	}
+	ADD(c, &o, "(if (= *version* 0) (error \"no version specified\") (%emit (cons *version* (reverse *rules*)))))\n");
+	if (c->error == NULL && sc->retcode == 0)
+		scheme_load_string(sc, o.p);
+	free(o.p);
+	if (c->error == NULL) {
+		if (c->emitted == NULL) {
+			char *e = strstr(message, "Error:");
+
+			e = e != NULL ? e + 6 : message;
+			while (*e == ' ')
+				e++;
+			e[strcspn(e, "\n")] = 0;
+			fail(c, "%s", *e != 0 ? e : "the profile cannot be evaluated");
+		}
+	}
+	scheme_deinit(sc);
+	free(sc);
+	return c->error != NULL ? -1 : 0;
+}
+
+/* ---- the rules to the graph ---- */
+
+/*
+ * What an operation that no rule names is, where that is not what "default" says: measured with Apple's compiler (macOS 26.7.2,
+ * "(version N)(deny default)" and "(allow default)"), by operation number.  Version 1 profiles allow more of them.
+ */
+static unsigned
+implicit(struct compiler *c, int op, long version, unsigned defaults, unsigned fallback)
+{
+	static const uint8_t always[] = { 4, 14, 18, 30, 91, 102, 106, 107, 108, 120, 133, 135, 136, 137, 153, 162, 186, 197, 199 };
+	static const uint8_t version1[] = { 8, 10, 13, 17, 19, 29, 44, 45, 46, 47, 48, 49, 50, 51, 52, 57, 62, 66, 89, 90, 109, 114,
+	    115, 116, 117, 124, 125, 126, 127, 128, 129, 130, 131, 132, 134, 155, 157, 158, 160, 161, 171, 181, 182, 183 };
+	size_t i;
+
+	if (!(defaults & 1))		/* (allow default) still denies these */
+		return op == 40 || op == 86 || op == 174 || op == 198 ? terminal(c, 1 | 4) : fallback;
+	for (i = 0; i < sizeof(always); i++)
+		if (always[i] == op)
+			return terminal(c, 0);
+	if (version == 1)
+		for (i = 0; i < sizeof(version1); i++)
+			if (version1[i] == op)
+				return terminal(c, 0);
+	if (op == 103 || op == 104 || op == 105 || op == 154)	/* of the caller itself */
+		return node(c, 0, F_TARGET, 1, terminal(c, 0), fallback);
+	return fallback;
+}
+
+static void
+top(struct compiler *c, struct node *f, struct rule **last, unsigned *defaults)
+{
+	size_t i;
+
+	if (head(f) == NULL) {
+		fail(c, "a rule that is not understood");
+		return;
+	}
+	for (i = 1; i < f->count; i++)
+		if (is(f->item[i], "default")) {
+			size_t k, j;
+
+			*defaults = is(f->item[0], "deny") ? 1 | 4 : 0;
+			for (k = 1; k < f->count; k++)
+				if (is(head(f->item[k]), "with"))
+					for (j = 1; j < f->item[k]->count; j++)
+						if (is(f->item[k]->item[j], "no-report") || is(f->item[k]->item[j], "no-log"))
+							*defaults = 1 | 8;
+			break;
+		}
+	*last = rule(c, f, *last);
+}
+
+static int
+compile(const struct sbpl_input *in, void **code, size_t *length, char **error)
 {
 	struct compiler *c = calloc(1, sizeof(*c));
 	struct rule *last = NULL;
 	unsigned defaults = 1 | 4, fallback, table[NOPS];
-	int version = 0, op, r = -1;
-	const char *s = text;
+	int op, r = -1;
+	long version = 1;
 	uint8_t *out, *p;
 	size_t head_len, total, i;
 	struct block *b;
@@ -1104,20 +1177,16 @@ sbpl_compile(const char *text, const char *const *params, size_t nparams, void *
 		*error = strdup("out of memory");
 		return -1;
 	}
-	c->params = params;
-	c->nparams = params != NULL ? nparams : 0;
-	for (skip(&s); *s != 0 && c->error == NULL; skip(&s)) {
-		struct node *f = read_node(c, &s, 0);
-
-		if (f != NULL && c->error == NULL)
-			top(c, f, &last, &defaults, &version, 0);
-	}
-	if (c->error == NULL && !version)
-		fail(c, "no version specified");
+	c->params = in->params;
+	c->nparams = in->params != NULL ? in->count : 0;
+	c->dir = in->dir;
+	if (evaluate(c, in) == 0)
+		for (version = c->emitted->item[0]->number, i = 1; i < c->emitted->count && c->error == NULL; i++)
+			top(c, c->emitted->item[i], &last, &defaults);
 	if (c->error == NULL) {
 		fallback = terminal(c, defaults);
-		for (op = 0; op < NOPS; op++)
-			table[op] = op == 0 ? fallback : operation(c, op, last, fallback);
+		for (op = 0; op < NOPS && c->error == NULL; op++)
+			table[op] = op == 0 ? fallback : operation(c, op, last, implicit(c, op, version, defaults, fallback));
 	}
 	if (c->error == NULL) {
 		head_len = (16 + 2 * c->nres + 2 * c->nvars + 2 * NOPS + 7) & ~(size_t)7;
@@ -1173,6 +1242,21 @@ sbpl_compile(const char *text, const char *const *params, size_t nparams, void *
 	}
 	free(c->pool);
 	free(c->nodes);
+	free(c->chain);
 	free(c);
 	return r;
+}
+
+int
+sbpl_compile(const char *text, const char *const *params, size_t nparams, void **code, size_t *length, char **error)
+{
+	struct sbpl_input in = { .text = text, .params = params, .count = nparams };
+
+	return compile(&in, code, length, error);
+}
+
+int
+sbpl_compile_input(const struct sbpl_input *in, void **code, size_t *length, char **error)
+{
+	return compile(in, code, length, error);
 }

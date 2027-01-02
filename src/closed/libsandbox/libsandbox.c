@@ -3,11 +3,12 @@
  * /usr/lib/libsandbox.1.dylib: the parameters and profiles that sandbox_init() (libsystem_sandbox) and sandbox-exec use.  The calls, the structures
  * and the error texts are those of macOS 26.7.2 (disassembly and test/policy_test.c).
  *
- * sbpl.c compiles the profile to the byte code of Sandbox.kext, which darwinator evaluates.  It compiles rules, not Scheme procedures: a
- * profile that it cannot compile (Apple's own profiles) becomes an opaque blob, the text and the parameters, and the process is then NOT
- * restricted by it.  docs/development/SEATBELT.md.
+ * sbpl.c compiles the profile to the byte code of Sandbox.kext, which darwinator evaluates; the profile runs in TinyScheme, as in Apple's
+ * library, so it may import and define.  A profile given as text that does not compile becomes an opaque blob, the text and the
+ * parameters, and the process is then NOT restricted by it; sandbox_compile_entitlements reports the error.  docs/development/SEATBELT.md.
  */
 #include <errno.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -130,7 +131,23 @@ syntax(const char *s)
 
 /* the byte code; else "PSBX", the version of this format, then the text and each key and value, all with their NUL */
 static struct profile *
-compile(const char *text, const struct params *params, char **error)
+bytecode_profile(void *bytes, size_t size, char **error)
+{
+	struct profile *c = calloc(1, sizeof(*c));
+
+	if (c == NULL) {
+		free(bytes);
+		fail(error, "%s%s", strerror(ENOMEM), "");
+		return NULL;
+	}
+	c->bytecode = bytes;
+	c->length = size;
+	return c;
+}
+
+/* dir: where import looks first, NULL: the system's folders */
+static struct profile *
+compile(const char *text, const char *dir, const struct params *params, char **error)
 {
 	const char *wrong = syntax(text);
 
@@ -141,18 +158,11 @@ compile(const char *text, const struct params *params, char **error)
 	void *bytes;
 	size_t size;
 	char *why = NULL;
-	if (sbpl_compile(text, params != NULL ? params->items : NULL, params != NULL ? params->count : 0, &bytes, &size, &why) == 0) {
-		struct profile *c = calloc(1, sizeof(*c));
+	struct sbpl_input in = { .text = text, .dir = dir, .params = params != NULL ? params->items : NULL,
+	    .count = params != NULL ? params->count : 0 };
 
-		if (c == NULL) {
-			free(bytes);
-			fail(error, "%s%s", strerror(ENOMEM), "");
-			return NULL;
-		}
-		c->bytecode = bytes;
-		c->length = size;
-		return c;
-	}
+	if (sbpl_compile_input(&in, &bytes, &size, &why) == 0)
+		return bytecode_profile(bytes, size, error);
 	free(why);
 	size_t length = 8 + strlen(text) + 1;
 	for (size_t i = 0; params != NULL && i < params->count; i++)
@@ -180,7 +190,7 @@ sandbox_compile_string(const char *string, const struct params *params, char **e
 {
 	if (error != NULL)
 		*error = NULL;
-	return compile(string, params, error);
+	return compile(string, NULL, params, error);
 }
 
 /* a name is looked up as NAME.sb in the folders of the system's profiles; a path from the root is opened as it is */
@@ -226,7 +236,11 @@ sandbox_compile_file(const char *name, const struct params *params, char **error
 		return NULL;
 	}
 	text[size] = 0;
-	struct profile *p = compile(text, params, error);
+	char dir[1024];
+	snprintf(dir, sizeof(dir), "%s", name[0] == '/' ? name : "");
+	if (strrchr(dir, '/') != NULL)
+		*strrchr(dir, '/') = 0;
+	struct profile *p = compile(text, dir[0] != 0 ? dir : NULL, params, error);
 	free(text);
 	return p;
 }
@@ -249,13 +263,138 @@ sandbox_compile_named(const char *name, const struct params *params, char **erro
 	return p;
 }
 
-/* the profile that the entitlements of an App Sandbox give: the App Sandbox profile is not written, every one allows everything */
-struct profile *
-sandbox_compile_entitlements(const void *entitlements, const struct params *params, const void *extra, char **error)
+/* ---- the entitlements as *entitlements*, the alist the App Sandbox profile reads ---- */
+
+typedef void *xpc_object_t;
+typedef const struct _xpc_type_s *xpc_type_t;
+extern xpc_type_t xpc_get_type(xpc_object_t);
+extern const struct _xpc_type_s _xpc_type_bool, _xpc_type_string, _xpc_type_int64, _xpc_type_uint64, _xpc_type_array, _xpc_type_dictionary;
+extern bool xpc_bool_get_value(xpc_object_t);
+extern const char *xpc_string_get_string_ptr(xpc_object_t);
+extern int64_t xpc_int64_get_value(xpc_object_t);
+extern uint64_t xpc_uint64_get_value(xpc_object_t);
+extern size_t xpc_array_get_count(xpc_object_t);
+extern xpc_object_t xpc_array_get_value(xpc_object_t, size_t);
+extern bool xpc_dictionary_apply(xpc_object_t, bool (^)(const char *, xpc_object_t));
+
+struct text { char *p; size_t n, cap; bool failed; };
+
+static void
+put(struct text *t, const char *s, size_t len)
 {
+	if (t->failed)
+		return;
+	if (t->n + len + 1 > t->cap) {
+		size_t cap = (t->n + len + 1) * 2;
+		char *p = realloc(t->p, cap);
+
+		if (p == NULL) {
+			t->failed = true;
+			return;
+		}
+		t->p = p;
+		t->cap = cap;
+	}
+	memcpy(t->p + t->n, s, len);
+	t->n += len;
+	t->p[t->n] = 0;
+}
+
+static void
+put_string(struct text *t, const char *s)
+{
+	put(t, "\"", 1);
+	for (; *s != 0; s++) {
+		if (*s == '"' || *s == '\\')
+			put(t, "\\", 1);
+		put(t, s, 1);
+	}
+	put(t, "\"", 1);
+}
+
+static void put_value(struct text *, xpc_object_t, int);
+
+/* a dictionary is an alist; the value of a pair of an array is the rest of the pair: (key a b) */
+static void
+put_dictionary(struct text *t, xpc_object_t d, int depth)
+{
+	put(t, "(", 1);
+	xpc_dictionary_apply(d, ^bool(const char *key, xpc_object_t v) {
+		put(t, "(", 1);
+		put_string(t, key);
+		put(t, " . ", 3);
+		put_value(t, v, depth + 1);
+		put(t, ")", 1);
+		return true;
+	});
+	put(t, ")", 1);
+}
+
+static void
+put_value(struct text *t, xpc_object_t v, int depth)
+{
+	xpc_type_t type = xpc_get_type(v);
+	char number[32];
+
+	if (depth > 16)
+		put(t, "#f", 2);
+	else if (type == &_xpc_type_bool)
+		put(t, xpc_bool_get_value(v) ? "#t" : "#f", 2);
+	else if (type == &_xpc_type_string)
+		put_string(t, xpc_string_get_string_ptr(v));
+	else if (type == &_xpc_type_int64 || type == &_xpc_type_uint64) {
+		long long n = type == &_xpc_type_int64 ? xpc_int64_get_value(v) : (long long)xpc_uint64_get_value(v);
+
+		put(t, number, snprintf(number, sizeof(number), "%lld", n));
+	} else if (type == &_xpc_type_array) {
+		put(t, "(", 1);
+		for (size_t i = 0; i < xpc_array_get_count(v); i++) {
+			put(t, " ", 1);
+			put_value(t, xpc_array_get_value(v, i), depth + 1);
+		}
+		put(t, ")", 1);
+	} else if (type == &_xpc_type_dictionary)
+		put_dictionary(t, v, depth);
+	else
+		put(t, "#f", 2);
+}
+
+/*
+ * The profile of an App Sandbox: the profiles of paths (application.sb and what secinitd adds), run with *entitlements*.  secinitd
+ * calls this with the entitlements of the program as an xpc dictionary.
+ */
+struct profile *
+sandbox_compile_entitlements(const char *const *paths, const struct params *params, xpc_object_t entitlements, char **error)
+{
+	struct text t = { 0 };
+	struct profile *p = NULL;
+	void *bytes;
+	size_t size;
+	char *why = NULL, dir[1024] = "";
+
 	if (error != NULL)
 		*error = NULL;
-	return compile("(version 1)(allow default)", params, error);
+	if (entitlements != NULL && xpc_get_type(entitlements) == &_xpc_type_dictionary)
+		put_dictionary(&t, entitlements, 0);
+	else
+		put(&t, "()", 2);
+	if (t.failed || paths == NULL) {
+		fail(error, "%s%s", strerror(t.failed ? ENOMEM : EINVAL), "");
+		free(t.p);
+		return NULL;
+	}
+	if (paths[0] != NULL && strrchr(paths[0], '/') != NULL)
+		snprintf(dir, sizeof(dir), "%.*s", (int)(strrchr(paths[0], '/') - paths[0]), paths[0]);
+	struct sbpl_input in = { .files = paths, .dir = dir[0] != 0 ? dir : NULL, .params = params != NULL ? params->items : NULL,
+	    .count = params != NULL ? params->count : 0, .entitlements = t.p };
+
+	if (sbpl_compile_input(&in, &bytes, &size, &why) == 0)
+		p = bytecode_profile(bytes, size, error);
+	else
+		fail(error, "%s%s", why != NULL ? why : "the profile cannot be compiled", "");
+	free(why);
+	free(t.p);
+	return p;
 }
 
 void
